@@ -57,6 +57,11 @@ pub async fn try_handle(proc: &str, input: &Value, ctx: &Ctx) -> Option<Result<V
 
 /// Aggregate each user's completed-game scores. (TS did nested JS loops.)
 ///
+/// Only real players are ranked: a verified email, not a test account
+/// (`isTest`: an address on a reserved test domain), and at least one
+/// completed game. Unverified sign-ups, smoke/E2E/probe accounts, and people
+/// who never finished a game would otherwise fill the board with 0-point rows.
+///
 /// **Intentionally public** (DEF-123): a leaderboard is meant to be readable by
 /// anyone — that is the whole product loop, and the /stats page renders it
 /// without waiting on a session. It is an aggregate only: no per-game detail, no
@@ -79,7 +84,10 @@ async fn global_leaderboard(ctx: &Ctx) -> Result<Value, String> {
                ON gm."userId" = u.id AND gm."completedGameId" IS NOT NULL
         LEFT JOIN "MemberScore" ms ON ms."memberId" = gm.id
         WHERE u.id <> 'platform-system'
+          AND u."emailVerified" IS NOT NULL
+          AND NOT u."isTest"
         GROUP BY u.id, u.name, u.email
+        HAVING COUNT(DISTINCT gm.id) > 0
         ORDER BY total_score DESC, games_played DESC, name ASC
         "#,
     )

@@ -166,6 +166,8 @@ async fn main() -> anyhow::Result<()> {
             tracing::error!("metrics listener stopped: {e}");
         }
     });
+    // Generator dictionary + word embeddings, built in the background.
+    tokio::spawn(routers::generator::warm_caches(pool.clone()));
     // Admin-count gauge: an unexpected new admin is an alert.
     {
         let pool = pool.clone();
@@ -327,7 +329,7 @@ async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
             .collect(),
         _ => [
             "Lighthouses and the Sea",
-            "Jazz Age",
+            "Jazz and Swing Music",
             "Volcanoes",
             "Greek Mythology",
             "Night Sky",

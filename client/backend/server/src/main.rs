@@ -42,9 +42,8 @@ use uuid::Uuid;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "info".into()))
-        .init();
+    // Kept alive for the process lifetime: dropping it would stop span export.
+    let _tracer_provider = crossword_server::telemetry::init()?;
 
     let db_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
     // Eight connections is not enough for one pod under multiplayer load: the
@@ -152,8 +151,11 @@ async fn main() -> anyhow::Result<()> {
     if is_local {
         app = app.route("/api/auth/callback/local-dev", post(auth_routes::local_dev));
     }
-    // Count and time every matched API route (route_layer: MatchedPath is set).
-    let app = app.route_layer(axum::middleware::from_fn(metrics::track));
+    // Count and time every matched API route (route_layer: MatchedPath is set),
+    // and open a span per request for trace export.
+    let app = app
+        .route_layer(axum::middleware::from_fn(metrics::track))
+        .route_layer(tower_http::trace::TraceLayer::new_for_http());
 
     // Metrics on their own listener, never behind the public tunnel port.
     metrics::init();

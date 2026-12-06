@@ -234,6 +234,12 @@ observability:
     # scrapes. Never exposed through the tunnel.
     enabled: false
     port: 9464
+  # OpenTelemetry traces over OTLP/gRPC, e.g.
+  # http://tempo.monitoring.svc.cluster.local:4317. Empty: no export. With
+  # networkPolicy.enabled, allow the collector in networkPolicy.extraEgress.
+  tracing:
+    endpoint: ""
+    serviceName: ""
   # PrometheusRule with security alerts (failed-login spikes, throttling, a
   # new ADMIN account) and availability alerts (5xx ratio, scrape missing).
   # Needs otel + serviceMonitor. `labels` must match the Prometheus

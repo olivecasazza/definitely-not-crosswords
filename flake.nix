@@ -195,7 +195,12 @@
                   --set observability.serviceMonitor.enabled=true \
                   --set observability.alerts.enabled=true \
                   --set networkPolicy.enabled=true \
-                  --set networkPolicy.database.labels.app=postgres > full.yaml
+                  --set networkPolicy.database.labels.app=postgres \
+                  --set observability.tracing.endpoint=http://tempo:4317 > full.yaml
+                [ "$(yq 'select(.kind == "Deployment") | .spec.template.spec.containers[0].env[] | select(.name == "OTEL_EXPORTER_OTLP_ENDPOINT") | .value' full.yaml)" = "http://tempo:4317" ] \
+                  || { echo "tracing endpoint not passed to the server"; exit 1; }
+                ! grep -q OTEL_EXPORTER_OTLP_ENDPOINT defaults.yaml \
+                  || { echo "tracing env rendered with default values"; exit 1; }
                 for kind in CiliumNetworkPolicy PrometheusRule ServiceMonitor; do
                   [ "$(yq "select(.kind == \"$kind\") | .kind" full.yaml)" = "$kind" ] \
                     || { echo "full render lacks $kind"; exit 1; }

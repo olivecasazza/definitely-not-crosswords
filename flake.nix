@@ -167,7 +167,60 @@
             cargo-clippy-web
             cargo-test
             cargo-test-server
+            cargo-audit
+            cargo-deny
             ;
+
+          # The Helm chart: lint, render with defaults and with every optional
+          # feature on (network policy, metrics, alerts), and unit-test the
+          # alert rules with promtool (charts/tests/prometheusrule.test.yaml).
+          chart =
+            pkgs.runCommand "chart-checks"
+              {
+                nativeBuildInputs = [
+                  pkgs.kubernetes-helm
+                  pkgs.yq-go
+                  pkgs.prometheus.cli
+                ];
+                chart = ./charts/definitely-not-crosswords;
+                tests = ./charts/tests;
+              }
+              ''
+                set -euo pipefail
+                cp -r $chart chart && chmod -R u+w chart
+                helm lint chart
+                helm template definitely-not-crosswords chart -n apps > defaults.yaml
+                helm template definitely-not-crosswords chart -n apps \
+                  --set observability.otel.enabled=true \
+                  --set observability.serviceMonitor.enabled=true \
+                  --set observability.alerts.enabled=true \
+                  --set networkPolicy.enabled=true \
+                  --set networkPolicy.database.labels.app=postgres \
+                  --set observability.tracing.endpoint=http://tempo:4317 \
+                  --set turnstile.existingSecret=app-secrets > full.yaml
+                for var in TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY; do
+                  [ "$(yq "select(.kind == \"Deployment\") | .spec.template.spec.containers[0].env[] | select(.name == \"$var\") | .valueFrom.secretKeyRef.name" full.yaml)" = app-secrets ] \
+                    || { echo "$var not read from turnstile.existingSecret"; exit 1; }
+                done
+                # A site key without the secret's location must not render.
+                ! helm template definitely-not-crosswords chart -n apps --set turnstile.siteKey=k >/dev/null 2>&1 \
+                  || { echo "turnstile.siteKey rendered without turnstile.existingSecret"; exit 1; }
+                [ "$(yq 'select(.kind == "Deployment") | .spec.template.spec.containers[0].env[] | select(.name == "OTEL_EXPORTER_OTLP_ENDPOINT") | .value' full.yaml)" = "http://tempo:4317" ] \
+                  || { echo "tracing endpoint not passed to the server"; exit 1; }
+                ! grep -q OTEL_EXPORTER_OTLP_ENDPOINT defaults.yaml \
+                  || { echo "tracing env rendered with default values"; exit 1; }
+                for kind in CiliumNetworkPolicy PrometheusRule ServiceMonitor; do
+                  [ "$(yq "select(.kind == \"$kind\") | .kind" full.yaml)" = "$kind" ] \
+                    || { echo "full render lacks $kind"; exit 1; }
+                  [ -z "$(yq "select(.kind == \"$kind\") | .kind" defaults.yaml)" ] \
+                    || { echo "$kind rendered with default values"; exit 1; }
+                done
+                yq 'select(.kind == "PrometheusRule") | .spec' full.yaml > rules.yaml
+                promtool check rules rules.yaml
+                cp $tests/prometheusrule.test.yaml .
+                promtool test rules prometheusrule.test.yaml
+                touch $out
+              '';
 
           # The client flake's dev-shell/Paperclip environment proof. Surfaced
           # here because buildbot evaluates the ROOT flake's `.#checks`; the

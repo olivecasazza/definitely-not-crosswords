@@ -162,6 +162,31 @@ spec:
             # with /api) are baked into the image; only secrets are injected here.
             - name: APP_ENV
               value: {{ .Values.environment | quote }}
+            {{- if or .Values.turnstile.siteKey .Values.turnstile.existingSecret }}
+            # Cloudflare Turnstile on sign-up, login and reset (src/turnstile.rs).
+            # The server refuses to start with only one of the two keys.
+            - name: TURNSTILE_SITE_KEY
+              {{- if .Values.turnstile.siteKey }}
+              value: {{ .Values.turnstile.siteKey | quote }}
+              {{- else }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.turnstile.existingSecret }}
+                  key: {{ .Values.turnstile.siteKeyKey }}
+              {{- end }}
+            - name: TURNSTILE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "turnstile.existingSecret is required when turnstile.siteKey is set" .Values.turnstile.existingSecret }}
+                  key: {{ .Values.turnstile.secretKeyKey }}
+            {{- end }}
+            {{- with .Values.observability.tracing.endpoint }}
+            # OpenTelemetry span export (src/telemetry.rs); unset = off.
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ . | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ $.Values.observability.tracing.serviceName | default (include "definitely-not-crosswords.fullname" $) | quote }}
+            {{- end }}
             # Indexing policy key: the server serves robots.txt `Disallow: /` and
             # `X-Robots-Tag: noindex, nofollow` on every response while this is
             # false. Only "true"/"1" opens indexing (DEF-144 / DEF-149).

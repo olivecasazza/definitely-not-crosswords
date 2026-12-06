@@ -29,6 +29,12 @@
     rust-overlay.url = "github:oxalica/rust-overlay";
     rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
     omnix.url = "github:juspay/omnix";
+    # RustSec advisories for the offline `cargo-audit` check. Pinned by
+    # flake.lock; `nix flake update advisory-db` refreshes it.
+    advisory-db = {
+      url = "github:rustsec/advisory-db";
+      flake = false;
+    };
 
     # DEF-330: there is deliberately NO `panel-kit` input here any more.
     #
@@ -157,6 +163,7 @@
             fileset = lib.fileset.unions [
               ./Cargo.toml
               ./Cargo.lock
+              ./deny.toml
               ./core
               ./web
               # desktop crate source. Its frontend bundle (desktop/dist) is
@@ -855,6 +862,28 @@
               inherit src;
               pname = "crossword-client";
               version = "0.1.0";
+            };
+            # Known-vulnerable or yanked crates in Cargo.lock, against the
+            # pinned RustSec database (no network in the sandbox).
+            cargo-audit = craneLib.cargoAudit {
+              inherit src;
+              inherit (inputs) advisory-db;
+              pname = "crossword-client";
+              version = "0.1.0";
+              # Ignored only when the crate is in Cargo.lock but compiled into
+              # nothing (`cargo tree -i <crate> --target all -e all` is empty):
+              # sqlx lists its unused backends in the lockfile.
+              #   RUSTSEC-2026-0459 libsqlite3-sys (sqlx-sqlite, unused)
+              #   RUSTSEC-2023-0071 rsa, no fixed version (sqlx-mysql, unused)
+              cargoAuditExtraArgs = "--ignore yanked --ignore RUSTSEC-2026-0459 --ignore RUSTSEC-2023-0071";
+            };
+            # Licenses, banned crates and dependency sources (client/deny.toml).
+            # Advisories are cargo-audit's job above; they need the database.
+            cargo-deny = craneLib.cargoDeny {
+              inherit src cargoVendorDir;
+              pname = "crossword-client";
+              version = "0.1.0";
+              cargoDenyChecks = "bans licenses sources";
             };
             cargo-clippy = craneLib.cargoClippy (
               commonArgs

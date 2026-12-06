@@ -2,8 +2,8 @@
 //! the app can authenticate entirely against the Rust backend.
 //! Ports: /api/auth/csrf, /api/auth/callback/{credentials,local-dev}, /signout.
 
-use crate::rate_limit;
 use crate::state::AppState;
+use crate::{metrics, rate_limit};
 use axum::{
     extract::{Form, State},
     http::{header::SET_COOKIE, HeaderMap},
@@ -39,9 +39,14 @@ fn throttled_response() -> Response {
     Json(json!({ "url": "/api/auth/error?error=TooManyAttempts" })).into_response()
 }
 
+fn captcha_failed_response() -> Response {
+    // The login page asks the user to complete the check again.
+    Json(json!({ "url": "/api/auth/error?error=CaptchaFailed" })).into_response()
+}
+
 /// The client address. The only ingress is the Cloudflare tunnel, which sets
 /// `CF-Connecting-IP`; without it (local dev, tests) all callers share one key.
-fn client_ip(headers: &HeaderMap) -> String {
+pub fn client_ip(headers: &HeaderMap) -> String {
     headers
         .get("cf-connecting-ip")
         .and_then(|v| v.to_str().ok())
@@ -153,10 +158,28 @@ pub async fn credentials(
         .unwrap_or_else(|| "/".into());
     let ip = client_ip(&headers);
 
+    // Bot check first, so attempts without a valid token never count against
+    // an account's failure budget: only a verified client can lock one out.
+    let token = form
+        .get(crate::turnstile::RESPONSE_FIELD)
+        .map(String::as_str);
+    if let Err(rejection) = st.turnstile.verify(token, &ip).await {
+        metrics::LOGIN_ATTEMPTS
+            .with_label_values(&["captcha_failed"])
+            .inc();
+        metrics::security_event("captcha_failed", &ip, Some(&email));
+        tracing::debug!(?rejection, "login turnstile rejection");
+        return captcha_failed_response();
+    }
+
     // Failures are counted per account (guessing one password) and per IP
     // (spraying many accounts). Unknown emails count too, so neither the
     // refusal nor its timing reveals whether an account exists.
     if rate_limit::login_by_account().blocked(&email) || rate_limit::login_by_ip().blocked(&ip) {
+        metrics::LOGIN_ATTEMPTS
+            .with_label_values(&["throttled"])
+            .inc();
+        metrics::security_event("login_throttled", &ip, Some(&email));
         return throttled_response();
     }
     let account = lookup(&st, &email).await;
@@ -175,9 +198,16 @@ pub async fn credentials(
     let Some((id, role, _, name)) = account.filter(|_| valid) else {
         rate_limit::login_by_account().record_failure(&email);
         rate_limit::login_by_ip().record_failure(&ip);
+        metrics::LOGIN_ATTEMPTS
+            .with_label_values(&["failure"])
+            .inc();
+        metrics::security_event("login_failed", &ip, Some(&email));
         return error_response();
     };
     rate_limit::login_by_account().clear(&email);
+    metrics::LOGIN_ATTEMPTS
+        .with_label_values(&["success"])
+        .inc();
     issue(&st, &id, &email, &role, name.as_deref(), &callback)
 }
 

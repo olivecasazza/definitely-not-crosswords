@@ -25,7 +25,7 @@ use crossword_server::{
     auth_routes, checkout,
     ctx::Ctx,
     mailer::Mailer,
-    pg_events, rate_limit,
+    metrics, pg_events, rate_limit,
     routers::{self},
     seo, spa,
     state::{req_auth, AppState},
@@ -151,6 +151,37 @@ async fn main() -> anyhow::Result<()> {
     // never be reached on staging/prod.
     if is_local {
         app = app.route("/api/auth/callback/local-dev", post(auth_routes::local_dev));
+    }
+    // Count and time every matched API route (route_layer: MatchedPath is set).
+    let app = app.route_layer(axum::middleware::from_fn(metrics::track));
+
+    // Metrics on their own listener, never behind the public tunnel port.
+    metrics::init();
+    let metrics_port = std::env::var("METRICS_PORT").unwrap_or_else(|_| "9464".into());
+    let metrics_listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{metrics_port}")).await?;
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(metrics_listener, metrics::metrics_router()).await {
+            tracing::error!("metrics listener stopped: {e}");
+        }
+    });
+    // Admin-count gauge: an unexpected new admin is an alert.
+    {
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(60));
+            loop {
+                tick.tick().await;
+                match sqlx::query_scalar::<_, i64>(
+                    r#"SELECT COUNT(*) FROM "User" WHERE role = 'ADMIN'"#,
+                )
+                .fetch_one(&pool)
+                .await
+                {
+                    Ok(n) => metrics::ADMIN_USERS.set(n),
+                    Err(e) => tracing::warn!("admin count for metrics failed: {e}"),
+                }
+            }
+        });
     }
     let app = app.with_state(AppState {
         pool,
@@ -450,14 +481,18 @@ async fn trpc_post(
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
     let input = body.get("0").cloned().unwrap_or(Value::Null);
+    let ip = auth_routes::client_ip(&headers);
+    let email = input
+        .get("email")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_lowercase());
     // Mail-sending procedures take the recipient-keyed limit from `rate_limit`.
     if rate_limit::is_mail_proc(&proc) {
-        let recipient = input
-            .get("email")
-            .and_then(|v| v.as_str())
-            .map(|s| s.trim().to_lowercase())
-            .unwrap_or_default();
+        let recipient = email.clone().unwrap_or_default();
         if !rate_limit::mail().allow(&recipient) {
+            if proc == "user.signup" {
+                metrics::SIGNUPS.with_label_values(&["rejected"]).inc();
+            }
             return envelope(Err("RATE_LIMITED".to_string()));
         }
     }
@@ -467,7 +502,29 @@ async fn trpc_post(
         events: st.events.clone(),
         mailer: st.mailer.clone(),
     };
-    envelope(routers::dispatch(&proc, &input, &ctx).await)
+    let result = routers::dispatch(&proc, &input, &ctx).await;
+    match proc.as_str() {
+        "user.signup" => {
+            let outcome = if result.is_ok() {
+                "created"
+            } else {
+                "rejected"
+            };
+            metrics::SIGNUPS.with_label_values(&[outcome]).inc();
+            if result.is_ok() {
+                metrics::security_event("signup", &ip, email.as_deref());
+            }
+        }
+        "user.requestPasswordReset" => {
+            metrics::PASSWORD_RESET_REQUESTS.inc();
+            metrics::security_event("password_reset_requested", &ip, email.as_deref());
+        }
+        "user.setRole" if result.is_ok() && input["role"].as_str() == Some("ADMIN") => {
+            metrics::security_event("admin_role_granted", &ip, None);
+        }
+        _ => {}
+    }
+    envelope(result)
 }
 
 // ── tRPC WebSocket subscriptions ─────────────────────────────────────────────

@@ -7,6 +7,7 @@ pub mod auth_routes;
 pub mod checkout;
 pub mod ctx;
 pub mod mailer;
+pub mod metrics;
 pub mod origin;
 pub mod pg_events;
 pub mod rate_limit;

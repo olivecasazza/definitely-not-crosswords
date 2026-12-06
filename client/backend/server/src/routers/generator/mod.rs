@@ -7,12 +7,12 @@
 //! The other four procs in the TS router (generateDraftGame/getJob/
 //! saveDraftGame/markFailed) aren't called by the Dioxus client, so they're
 //! intentionally not ported — they vanish with the Nuxt server. (ponytail)
-
+mod cache;
 mod dict;
 mod embed;
 mod safety;
+pub mod batch;
 mod solver;
-
 use crate::ctx::{sanitised_db_error, Ctx};
 use crossword_auth::AuthContext;
 use crossword_db::{AuthUser, Capability};
@@ -854,12 +854,13 @@ pub fn answer_set_jaccard(a: &[String], b: &[String]) -> f64 {
 }
 
 async fn has_duplicate_published(pool: &PgPool, answers: &[String]) -> Result<bool, String> {
-    let rows = sqlx::query(r#"SELECT q.answer FROM "Game" g JOIN "Question" q ON q."gameId" = g.id WHERE g.published = true"#)
+    let rows = sqlx::query(r#"SELECT q."gameId" AS game_id, q.answer FROM "Game" g JOIN "Question" q ON q."gameId" = g.id WHERE g.published = true"#)
         .fetch_all(pool).await.map_err(|e| sanitised_db_error("check duplicate games", &e))?;
     let mut existing = std::collections::HashMap::<String, Vec<String>>::new();
     for row in rows {
-        let game: String = row.try_get("answer").unwrap_or_default();
-        existing.entry(game.clone()).or_default().push(game);
+        let game: String = row.try_get("game_id").unwrap_or_default();
+        let answer: String = row.try_get("answer").unwrap_or_default();
+        existing.entry(game).or_default().push(answer);
     }
     Ok(existing.values().any(|set| answer_set_jaccard(set, answers) > 0.5))
 }
@@ -874,6 +875,10 @@ async fn finalize_success(
     started_at: i64,
     created_by: &str,
 ) -> Result<String, String> {
+    let answers: Vec<String> = gen.questions.iter().map(|q| q.answer.clone()).collect();
+    if has_duplicate_published(pool, &answers).await? {
+        return Err("Generated crossword duplicates an existing published game (answer overlap above 50%); retry generation with a new seed".to_string());
+    }
     let game_id = Uuid::new_v4().to_string();
     let completed_at = now_ms();
     let duration = (completed_at - started_at) as i32;
@@ -1161,6 +1166,13 @@ mod tests {
     /// A canonical "small cross" grid — two ACROSS words + one DOWN word in a
     /// 5×3 bounding box, with one valid ACROSS/DOWN crossing. Mirrors what the
     /// solver actually emits so the test catches any drift in the wire shape.
+
+    #[test]
+    fn answer_set_jaccard_is_case_insensitive_and_unique() {
+        let a = vec!["cat".into(), "CAT".into(), "dog".into()];
+        let b = vec!["cat".into(), "owl".into()];
+        assert!((answer_set_jaccard(&a, &b) - 1.0 / 3.0).abs() < f64::EPSILON);
+    }
     ///
     /// Layout:
     /// ```text

@@ -35,6 +35,7 @@ fn state(pool: &PgPool) -> AppState {
         events: EventBus::default(),
         mailer: Mailer::from_env("test"),
         env: "production".into(),
+        turnstile: crossword_server::turnstile::Turnstile::disabled(),
     }
 }
 

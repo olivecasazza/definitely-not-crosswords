@@ -39,6 +39,11 @@ fn throttled_response() -> Response {
     Json(json!({ "url": "/api/auth/error?error=TooManyAttempts" })).into_response()
 }
 
+fn captcha_failed_response() -> Response {
+    // The login page asks the user to complete the check again.
+    Json(json!({ "url": "/api/auth/error?error=CaptchaFailed" })).into_response()
+}
+
 /// The client address. The only ingress is the Cloudflare tunnel, which sets
 /// `CF-Connecting-IP`; without it (local dev, tests) all callers share one key.
 pub fn client_ip(headers: &HeaderMap) -> String {
@@ -152,6 +157,20 @@ pub async fn credentials(
         .cloned()
         .unwrap_or_else(|| "/".into());
     let ip = client_ip(&headers);
+
+    // Bot check first, so attempts without a valid token never count against
+    // an account's failure budget: only a verified client can lock one out.
+    let token = form
+        .get(crate::turnstile::RESPONSE_FIELD)
+        .map(String::as_str);
+    if let Err(rejection) = st.turnstile.verify(token, &ip).await {
+        metrics::LOGIN_ATTEMPTS
+            .with_label_values(&["captcha_failed"])
+            .inc();
+        metrics::security_event("captcha_failed", &ip, Some(&email));
+        tracing::debug!(?rejection, "login turnstile rejection");
+        return captcha_failed_response();
+    }
 
     // Failures are counted per account (guessing one password) and per IP
     // (spraying many accounts). Unknown emails count too, so neither the

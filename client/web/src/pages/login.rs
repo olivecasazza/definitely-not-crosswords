@@ -45,6 +45,11 @@ pub fn Login() -> Element {
     let password_touched = use_signal(|| false);
     let loading = use_signal(|| false);
     let error = use_signal(|| String::new());
+    let site_key = state
+        .config
+        .read()
+        .as_ref()
+        .and_then(|c| c.turnstile_site_key.clone());
 
     // Derived validation
     let email_val = email.read().clone();
@@ -118,12 +123,14 @@ pub fn Login() -> Element {
                 };
 
                 // 2. POST credentials
+                let captcha = crate::components::turnstile::token().unwrap_or_default();
                 let body = form_encode(&[
                     ("csrfToken", &csrf_token),
                     ("email", &email_val),
                     ("password", &password_val),
                     ("callbackUrl", "/"),
                     ("json", "true"),
+                    ("cf-turnstile-response", &captcha),
                 ]);
 
                 let resp = Request::post("/api/auth/callback/credentials")
@@ -151,14 +158,17 @@ pub fn Login() -> Element {
                             .unwrap_or(false);
 
                         if is_error {
-                            let throttled = url_str
-                                .as_deref()
-                                .is_some_and(|u| u.contains("error=TooManyAttempts"));
-                            error.set(if throttled {
+                            let has =
+                                |code: &str| url_str.as_deref().is_some_and(|u| u.contains(code));
+                            error.set(if has("error=TooManyAttempts") {
                                 "Too many sign-in attempts. Wait 15 minutes, or reset your password.".to_string()
+                            } else if has("error=CaptchaFailed") {
+                                "Complete the bot check, then sign in again.".to_string()
                             } else {
                                 "Invalid email or password.".to_string()
                             });
+                            // Turnstile tokens are single-use; get a fresh one.
+                            crate::components::turnstile::reset();
                             loading.set(false);
                         } else {
                             // Refresh the shared session in place and router-nav
@@ -303,6 +313,8 @@ pub fn Login() -> Element {
                     p { id: "password-hint", class: "error auth-hint",
                         if *password_touched.read() { "{password_error}" } }
                 }
+
+                crate::components::turnstile::Turnstile { site_key: site_key.clone() }
 
                 // Submit
                 button {

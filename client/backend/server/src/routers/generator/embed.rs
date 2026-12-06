@@ -11,11 +11,12 @@ use ort::value::Value as OrtValue;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use tokenizers::Tokenizer;
 // Candidate vectors are independent of the topic and can be reused by every
 // generation. Keep this bounded to the quality-filtered vocabulary in memory.
-static CANDIDATE_EMBEDDINGS: LazyLock<Mutex<HashMap<String, Vec<f32>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static CANDIDATE_EMBEDDINGS: LazyLock<Mutex<HashMap<String, Vec<f32>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 const MODEL_PATH: &str = "data/crossword/models/all-MiniLM-L6-v2/onnx/model_quantized.onnx";
 const TOKENIZER_PATH: &str = "data/crossword/models/all-MiniLM-L6-v2/tokenizer.json";
@@ -275,24 +276,36 @@ pub fn score_candidates(
     }));
 
     let mut scores = HashMap::new();
-    let cache = candidate_cache();
+    let cache = &*CANDIDATE_EMBEDDINGS;
     for (bi, chunk) in candidates.chunks(BATCH_SIZE).enumerate() {
         let mut missing = Vec::new();
         {
-            let cached = cache.lock().map_err(|e| e.to_string())?;
-            for c in chunk { if !cached.contains_key(&c.embed_text) { missing.push(c); } }
+            // A panic elsewhere cannot leave a half-written vector: entries are
+            // inserted whole, so a poisoned lock's map is still usable.
+            let cached = cache.lock().unwrap_or_else(|e| e.into_inner());
+            for c in chunk {
+                if !cached.contains_key(&c.embed_text) {
+                    missing.push(c);
+                }
+            }
         }
         if !missing.is_empty() {
             let texts: Vec<&str> = missing.iter().map(|c| c.embed_text.as_str()).collect();
             let embs = embed_batch(m, &texts)?;
-            let mut cached = cache.lock().map_err(|e| e.to_string())?;
-            for (cand, emb) in missing.into_iter().zip(embs) { cached.insert(cand.embed_text.clone(), emb); }
+            let mut cached = cache.lock().unwrap_or_else(|e| e.into_inner());
+            for (cand, emb) in missing.into_iter().zip(embs) {
+                cached.insert(cand.embed_text.clone(), emb);
+            }
         }
-        let cached = cache.lock().map_err(|e| e.to_string())?;
+        let cached = cache.lock().unwrap_or_else(|e| e.into_inner());
         for cand in chunk {
-            if let Some(emb) = cached.get(&cand.embed_text) { scores.insert(cand.word.clone(), cosine(&topic_emb, emb) as f64); }
+            if let Some(emb) = cached.get(&cand.embed_text) {
+                scores.insert(cand.word.clone(), cosine(&topic_emb, emb) as f64);
+            }
         }
-        emit(json!({ "type": "progress", "stage": "embedding", "current": bi + 1, "total": total_batches, "message": "Embedding candidate words" }));
+        emit(
+            json!({ "type": "progress", "stage": "embedding", "current": bi + 1, "total": total_batches, "message": "Embedding candidate words" }),
+        );
     }
     Ok(scores)
 }

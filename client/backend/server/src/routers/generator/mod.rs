@@ -7,11 +7,11 @@
 //! The other four procs in the TS router (generateDraftGame/getJob/
 //! saveDraftGame/markFailed) aren't called by the Dioxus client, so they're
 //! intentionally not ported — they vanish with the Nuxt server. (ponytail)
+pub mod batch;
 mod cache;
 mod dict;
 mod embed;
 mod safety;
-pub mod batch;
 mod solver;
 use crate::ctx::{sanitised_db_error, Ctx};
 use crossword_auth::AuthContext;
@@ -406,7 +406,10 @@ pub async fn job_create(input: &Value, ctx: &Ctx) -> Result<Value, String> {
         // No live progress events here — the client gets the result inline.
         let mut noop = |_ev: Value| {};
         let dictionary = dict::build_dictionary(rows, &topic_for_blocking, &mut noop)?;
-        let seed_base = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        let seed_base = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
         let best = solver::generate_best(&dictionary, &params, seed_base, &mut noop)?;
         solver::validate_grid(
             &best.grid,
@@ -486,7 +489,8 @@ fn parse_params(input: &Value) -> Result<(Params, Value, Option<String>), String
         min_len: geti("minWordLength", 3),
         max_len: geti("maxWordLength", 12),
         target: geti("targetWords", 42),
-        runs: geti("runs", 20),
+        // Each run is a full solver pass on the worker pool; bound the total.
+        runs: geti("runs", 20).clamp(1, 64),
         max_attempts: geti("maxAttempts", 180),
     };
     if p.min_len > p.max_len {
@@ -848,9 +852,15 @@ pub fn answer_set_jaccard(a: &[String], b: &[String]) -> f64 {
     use std::collections::HashSet;
     let left: HashSet<String> = a.iter().map(|s| s.to_ascii_uppercase()).collect();
     let right: HashSet<String> = b.iter().map(|s| s.to_ascii_uppercase()).collect();
-    if left.is_empty() && right.is_empty() { return 1.0; }
+    if left.is_empty() && right.is_empty() {
+        return 1.0;
+    }
     let union = left.union(&right).count();
-    if union == 0 { 0.0 } else { left.intersection(&right).count() as f64 / union as f64 }
+    if union == 0 {
+        0.0
+    } else {
+        left.intersection(&right).count() as f64 / union as f64
+    }
 }
 
 async fn has_duplicate_published(pool: &PgPool, answers: &[String]) -> Result<bool, String> {
@@ -862,7 +872,9 @@ async fn has_duplicate_published(pool: &PgPool, answers: &[String]) -> Result<bo
         let answer: String = row.try_get("answer").unwrap_or_default();
         existing.entry(game).or_default().push(answer);
     }
-    Ok(existing.values().any(|set| answer_set_jaccard(set, answers) > 0.5))
+    Ok(existing
+        .values()
+        .any(|set| answer_set_jaccard(set, answers) > 0.5))
 }
 
 async fn finalize_success(
@@ -1163,16 +1175,15 @@ mod tests {
 
     use super::*;
 
-    /// A canonical "small cross" grid — two ACROSS words + one DOWN word in a
-    /// 5×3 bounding box, with one valid ACROSS/DOWN crossing. Mirrors what the
-    /// solver actually emits so the test catches any drift in the wire shape.
-
     #[test]
     fn answer_set_jaccard_is_case_insensitive_and_unique() {
         let a = vec!["cat".into(), "CAT".into(), "dog".into()];
         let b = vec!["cat".into(), "owl".into()];
         assert!((answer_set_jaccard(&a, &b) - 1.0 / 3.0).abs() < f64::EPSILON);
     }
+    /// A canonical "small cross" grid — two ACROSS words + one DOWN word in a
+    /// 5×3 bounding box, with one valid ACROSS/DOWN crossing. Mirrors what the
+    /// solver actually emits so the test catches any drift in the wire shape.
     ///
     /// Layout:
     /// ```text

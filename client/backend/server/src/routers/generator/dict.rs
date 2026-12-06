@@ -32,32 +32,71 @@ pub struct Def {
     pub gloss: String,
 }
 
+#[derive(Clone)]
 pub struct RawRow {
     pub word: String,
     pub defs: Vec<Def>,
 }
 
-/// Async: pull dictionary words (with up to 8 definitions each) in the length
-/// range. Owned + Send so the caller can move it into `spawn_blocking`.
+/// Dictionary words (with up to 8 definitions each) in the length range. The
+/// whole dictionary is read once per process (see `cache`) and filtered here.
+/// Owned + Send so the caller can move it into `spawn_blocking`.
 pub async fn fetch_rows(pool: &PgPool, p: &Params) -> Result<Vec<RawRow>, String> {
-    let key = (p.min_len, p.max_len);
-    if let Some(rows) = super::cache::rows_get(key) { return Ok(rows); }
-    let rows = sqlx::query(r#"SELECT w.word, COALESCE((SELECT json_agg(json_build_object('pos', d."partOfSpeech"::text, 'gloss', d.gloss)) FROM (SELECT dd."partOfSpeech", dd.gloss FROM "DictionaryDefinition" dd WHERE dd."wordId" = w.id LIMIT 8) d), '[]'::json) AS defs FROM "DictionaryWord" w WHERE w.length BETWEEN $1 AND $2 AND EXISTS (SELECT 1 FROM "DictionaryDefinition" dd WHERE dd."wordId" = w.id) ORDER BY w.length DESC, w.word ASC"#)
-        .bind(p.min_len).bind(p.max_len).fetch_all(pool).await
-        .map_err(|e| sanitised_db_error("load the dictionary words", &e))?;
-    let parsed = rows.into_iter().map(|r| {
-        let word: String = r.get("word");
-        let defs_json: Value = r.get("defs");
-        let defs = defs_json.as_array().map(|arr| arr.iter().map(|d| Def { pos: d["pos"].as_str().unwrap_or("").to_string(), gloss: d["gloss"].as_str().unwrap_or("").to_string() }).collect()).unwrap_or_default();
-        RawRow { word, defs }
-    }).collect();
-    Ok(super::cache::rows_put(key, parsed))
+    let all = super::cache::rows(|| load_all_rows(pool)).await?;
+    let range = p.min_len.max(0) as usize..=p.max_len.max(0) as usize;
+    Ok(all
+        .iter()
+        .filter(|r| range.contains(&r.word.len()))
+        .cloned()
+        .collect())
+}
+
+async fn load_all_rows(pool: &PgPool) -> Result<Vec<RawRow>, String> {
+    let rows = sqlx::query(
+        r#"
+        SELECT w.word,
+          COALESCE((
+            SELECT json_agg(json_build_object('pos', d."partOfSpeech"::text, 'gloss', d.gloss))
+            FROM (
+              SELECT dd."partOfSpeech", dd.gloss
+              FROM "DictionaryDefinition" dd WHERE dd."wordId" = w.id LIMIT 8
+            ) d
+          ), '[]'::json) AS defs
+        FROM "DictionaryWord" w
+        WHERE EXISTS (SELECT 1 FROM "DictionaryDefinition" dd WHERE dd."wordId" = w.id)
+        ORDER BY w.length DESC, w.word ASC
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| sanitised_db_error("load the dictionary words", &e))?;
+
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let word: String = r.get("word");
+            let defs_json: Value = r.get("defs");
+            let defs = defs_json
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .map(|d| Def {
+                            pos: d["pos"].as_str().unwrap_or("").to_string(),
+                            gloss: d["gloss"].as_str().unwrap_or("").to_string(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            RawRow { word, defs }
+        })
+        .collect())
 }
 
 /// Read WordNet `cntlist` (`tag_cnt sense_key sense_number`) into a per-lemma
 /// frequency total, mirroring `loadWordNetFrequencyScores`. Missing file => empty.
-fn load_frequency_scores() -> HashMap<String, f64> {
-    super::cache::frequency_get_or_init(load_frequency_scores_uncached)
+/// Read once per process.
+fn load_frequency_scores() -> std::sync::Arc<HashMap<String, f64>> {
+    super::cache::frequency(load_frequency_scores_uncached)
 }
 
 fn load_frequency_scores_uncached() -> HashMap<String, f64> {
@@ -98,11 +137,21 @@ fn clean_clue(gloss: &str) -> String {
 fn bad_gloss_patterns() -> &'static [regex::Regex] {
     static PATTERNS: LazyLock<Vec<regex::Regex>> = LazyLock::new(|| {
         [
-            r"(?i)\babbreviation\b", r"(?i)\bacronym\b", r"(?i)\bRoman numeral\b",
-            r"(?i)\bunit of measurement\b", r"(?i)\bgenus\b", r"(?i)\bfamily\b",
-            r"(?i)\btaxonomic\b", r"(?i)\bpidgin\b", r"(?i)\bvariety of zircon\b",
-            r"(?i)\barchaic\b", r"(?i)\bobsolete\b",
-        ].iter().map(|p| regex::Regex::new(p).unwrap()).collect()
+            r"(?i)\babbreviation\b",
+            r"(?i)\bacronym\b",
+            r"(?i)\bRoman numeral\b",
+            r"(?i)\bunit of measurement\b",
+            r"(?i)\bgenus\b",
+            r"(?i)\bfamily\b",
+            r"(?i)\btaxonomic\b",
+            r"(?i)\bpidgin\b",
+            r"(?i)\bvariety of zircon\b",
+            r"(?i)\barchaic\b",
+            r"(?i)\bobsolete\b",
+        ]
+        .iter()
+        .map(|p| regex::Regex::new(p).unwrap())
+        .collect()
     });
     PATTERNS.as_slice()
 }
@@ -206,17 +255,29 @@ pub fn build_dictionary(
         frequency: f64,
         quality: i32,
     }
+    let total_rows = rows.len();
     let scored: Vec<Scored> = rows
         .into_iter()
         .filter_map(|r| {
-            if safety::blocked_word(&r.word) { return None; }
-            let safe_defs: Vec<Def> = r.defs.into_iter()
+            if safety::blocked_word(&r.word) {
+                return None;
+            }
+            let safe_defs: Vec<Def> = r
+                .defs
+                .into_iter()
                 .filter(|d| !safety::blocked_gloss(&d.gloss))
                 .collect();
-            if safe_defs.is_empty() { return None; }
+            if safe_defs.is_empty() {
+                return None;
+            }
             let frequency = frequency.get(&r.word).copied().unwrap_or(0.0);
             let quality = score_word_quality(&r.word, &safe_defs, frequency);
-            Some(Scored { word: r.word, defs: safe_defs, frequency, quality })
+            Some(Scored {
+                word: r.word,
+                defs: safe_defs,
+                frequency,
+                quality,
+            })
         })
         .filter(|s| s.quality >= 3)
         .collect();
@@ -258,7 +319,9 @@ pub fn build_dictionary(
     let clue_by_word: HashMap<String, String> = scored
         .iter()
         .filter_map(|s| {
-            s.defs.iter().find(|d| !safety::blocked_gloss(&d.gloss))
+            s.defs
+                .iter()
+                .find(|d| !safety::blocked_gloss(&d.gloss))
                 .map(|d| (s.word.clone(), clean_clue(&d.gloss)))
         })
         .collect();

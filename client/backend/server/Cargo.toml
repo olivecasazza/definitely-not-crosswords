@@ -27,6 +27,8 @@ crossword-auth = { path = "../auth" }
 anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Prometheus metrics on a separate listener (see src/metrics.rs).
+prometheus = { version = "0.13", default-features = false }
 # Ports use these: uuid (new record ids), scrypt+rand+hex (password hashing to
 # match lib/auth/password.ts), reqwest (Lemon Squeezy API for discounts).
 uuid = { version = "1", features = ["v4"] }

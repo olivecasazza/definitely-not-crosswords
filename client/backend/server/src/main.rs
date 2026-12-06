@@ -326,16 +326,113 @@ async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
             .filter(|t| !t.is_empty())
             .collect(),
         _ => [
-            "animals",
-            "science",
-            "music",
-            "history",
-            "food",
-            "sports",
-            "geography",
-            "movies",
-            "space",
-            "nature",
+            "Lighthouses and the Sea",
+            "Jazz Age",
+            "Volcanoes",
+            "Greek Mythology",
+            "Night Sky",
+            "Board Games",
+            "Tea Around the World",
+            "Ancient Egypt",
+            "The Circus",
+            "Rainforest Animals",
+            "Famous Inventors",
+            "World Capitals",
+            "Ocean Life",
+            "Classic Novels",
+            "Space Exploration",
+            "National Parks",
+            "Musical Instruments",
+            "Weather Wonders",
+            "Dinosaurs",
+            "The Solar System",
+            "Baking Basics",
+            "Garden Flowers",
+            "Winter Sports",
+            "Art Movements",
+            "Famous Bridges",
+            "Wild West",
+            "Renaissance Italy",
+            "Birds of Prey",
+            "The Human Body",
+            "Folklore and Fairies",
+            "Railways",
+            "Desert Life",
+            "Tropical Islands",
+            "Ancient Greece",
+            "The Middle Ages",
+            "Coffee Culture",
+            "Famous Scientists",
+            "World Rivers",
+            "Marine Mammals",
+            "The Olympics",
+            "Shakespeare",
+            "Color and Design",
+            "Robots",
+            "Castle Life",
+            "Rainy Day Activities",
+            "Harvest Festivals",
+            "World Cuisines",
+            "Famous Explorers",
+            "Trees and Forests",
+            "The Moon",
+            "Comedy Classics",
+            "Maps and Cartography",
+            "Mythical Creatures",
+            "The Arctic",
+            "City Skylines",
+            "Famous Painters",
+            "Healthy Habits",
+            "Garden Birds",
+            "Ancient Rome",
+            "Puzzles and Riddles",
+            "Summer Holidays",
+            "Fairy Tales",
+            "The Deep Sea",
+            "Science Fiction",
+            "Famous Leaders",
+            "Canyon Country",
+            "The Alphabet",
+            "Freshwater Lakes",
+            "Space Missions",
+            "Dance Styles",
+            "The Seaside",
+            "Medieval Legends",
+            "Famous Buildings",
+            "Cheese Around the World",
+            "Tennis",
+            "Theater Terms",
+            "Clouds",
+            "Chocolate",
+            "World Wonders",
+            "Pond Life",
+            "Autumn Colors",
+            "Famous Composers",
+            "The Farm",
+            "Volleyball",
+            "Ancient China",
+            "Rocks and Minerals",
+            "The Jungle",
+            "Famous Poets",
+            "Kitchen Tools",
+            "National Flags",
+            "The Renaissance",
+            "Bicycles",
+            "Spring Gardens",
+            "Wildflowers",
+            "The Silk Road",
+            "Space Telescopes",
+            "Famous Detectives",
+            "Household Pets",
+            "The Great Lakes",
+            "Winter Weather",
+            "World Museums",
+            "Sailing",
+            "The Piano",
+            "Fossils",
+            "Famous Journeys",
+            "Picnic Foods",
+            "The Night Garden",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -344,6 +441,27 @@ async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
     if topics.is_empty() {
         anyhow::bail!("no seed topics available");
     }
+    let used_titles: std::collections::HashSet<String> =
+        sqlx::query_scalar(r#"SELECT title FROM "Game" WHERE "createdById" = 'platform-system'"#)
+            .fetch_all(&pool)
+            .await?
+            .into_iter()
+            .map(|title: String| title.to_lowercase())
+            .collect();
+    let mut available: Vec<String> = topics
+        .iter()
+        .filter(|t| !used_titles.contains(&t.to_lowercase()))
+        .cloned()
+        .collect();
+    if available.is_empty() {
+        available = topics.clone();
+    }
+    let offset = (chrono::Utc::now()
+        .timestamp_nanos_opt()
+        .unwrap_or_default()
+        .unsigned_abs() as usize)
+        % available.len();
+    available.rotate_left(offset);
 
     tracing::info!(
         "seeding {count} platform games across {} topics",
@@ -353,30 +471,33 @@ async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
     // No live client; generation progress events are discarded.
     let noop_emit: Arc<dyn Fn(Value) + Send + Sync> = Arc::new(|_| {});
 
-    for i in 0..count {
-        let topic = &topics[i % topics.len()];
-        tracing::info!("seed {}/{count}: generating topic '{topic}'", i + 1);
-        // Give platform games a clean title ("Animals") rather than the generator
-        // default ("Generated: animals").
-        let title = {
+    let inputs: Vec<Value> = (0..count)
+        .map(|i| {
+            let topic = &available[i % available.len()];
+            tracing::info!("seed {}/{count}: topic '{topic}'", i + 1);
+            // Curated themes are already title-cased; capitalise custom ones
+            // ("animals" -> "Animals") instead of "Generated: animals".
             let mut c = topic.chars();
-            match c.next() {
+            let title = match c.next() {
                 Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
                 None => topic.to_string(),
-            }
-        };
-        let input = json!({ "params": { "topic": topic }, "title": title });
-        // run_generation returns () and handles its own errors internally as
-        // `failed` events (swallowed by noop_emit), so seeding is best-effort:
-        // a topic that yields no grid simply produces no Game row.
-        routers::generator::run_generation(
-            pool.clone(),
-            platform_user.clone(),
-            input,
-            noop_emit.clone(),
-        )
-        .await;
-    }
+            };
+            json!({ "params": { "topic": topic }, "title": title })
+        })
+        .collect();
+    // Generations share the cached dictionary and word embeddings; two at a
+    // time keeps the solver pool busy without starving the API. Each
+    // generation handles its own errors as `failed` events (swallowed by
+    // noop_emit), so seeding is best-effort: a topic that yields no grid
+    // simply produces no Game row.
+    routers::generator::batch::run_generation_batch(
+        pool.clone(),
+        platform_user,
+        inputs,
+        noop_emit,
+        2,
+    )
+    .await;
 
     // Publish exactly the platform's freshly-generated (still unpublished) games.
     // rows_affected is the end-to-end signal that seeding actually produced games.

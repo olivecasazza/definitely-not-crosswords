@@ -66,6 +66,11 @@ pub fn ResetPassword() -> Element {
     // Set by the "Send me a new link" button: render the request form even
     // though the URL carries a (dead) token.
     let mut request_mode = use_signal(|| false);
+    let site_key = crate::store::use_app_state()
+        .config
+        .read()
+        .as_ref()
+        .and_then(|c| c.turnstile_site_key.clone());
 
     let request_submit = move |e: Event<FormData>| {
         e.prevent_default();
@@ -74,17 +79,21 @@ pub fn ResetPassword() -> Element {
             error.set("Enter the email you signed up with.".into());
             return;
         }
+        let captcha = crate::components::turnstile::token();
         spawn_local(async move {
             loading.set(true);
             error.set(String::new());
             match net::mutation_as::<serde_json::Value>(
                 "user.requestPasswordReset",
-                Some(json!({ "email": email })),
+                Some(json!({ "email": email, "turnstileToken": captcha })),
             )
             .await
             {
                 Ok(_) => done.set(true),
-                Err(e) => error.set(e),
+                Err(e) => {
+                    error.set(crate::components::turnstile::explain(e));
+                    crate::components::turnstile::reset();
+                }
             }
             loading.set(false);
         });
@@ -235,6 +244,7 @@ pub fn ResetPassword() -> Element {
                             oninput: move |e| email.set(e.value()),
                         }
                     }
+                    crate::components::turnstile::Turnstile { site_key: site_key.clone() }
                     button {
                         r#type: "submit",
                         class: "app-btn app-btn-active auth-submit",

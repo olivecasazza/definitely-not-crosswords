@@ -34,6 +34,8 @@ web-sys = { version = "0.3", features = [
   # net.rs registers the window online/offline listeners for the subscription
   # connection state machine, and reads `navigator.onLine` off Navigator.
   "Event", "EventTarget", "Navigator",
+  # components/turnstile.rs: injects its script and reads the token input.
+  "HtmlHeadElement", "HtmlInputElement",
 ] }
 # Pinned to the wasm-bindgen-cli nixpkgs ships (panel-kit's lock pins the same);
 # dx refuses to bindgen against a mismatched CLI.

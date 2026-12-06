@@ -25,7 +25,7 @@ use crossword_server::{
     auth_routes, checkout,
     ctx::Ctx,
     mailer::Mailer,
-    pg_events, rate_limit,
+    metrics, pg_events, rate_limit,
     routers::{self},
     seo, spa,
     state::{req_auth, AppState},
@@ -42,9 +42,8 @@ use uuid::Uuid;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "info".into()))
-        .init();
+    // Kept alive for the process lifetime: dropping it would stop span export.
+    let _tracer_provider = crossword_server::telemetry::init()?;
 
     let db_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
     // Eight connections is not enough for one pod under multiplayer load: the
@@ -152,12 +151,52 @@ async fn main() -> anyhow::Result<()> {
     if is_local {
         app = app.route("/api/auth/callback/local-dev", post(auth_routes::local_dev));
     }
+    // Count and time every matched API route (route_layer: MatchedPath is set),
+    // and open a span per request for trace export.
+    let app = app
+        .route_layer(axum::middleware::from_fn(metrics::track))
+        .route_layer(tower_http::trace::TraceLayer::new_for_http());
+
+    // Metrics on their own listener, never behind the public tunnel port.
+    metrics::init();
+    let metrics_port = std::env::var("METRICS_PORT").unwrap_or_else(|_| "9464".into());
+    let metrics_listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{metrics_port}")).await?;
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(metrics_listener, metrics::metrics_router()).await {
+            tracing::error!("metrics listener stopped: {e}");
+        }
+    });
+    // Admin-count gauge: an unexpected new admin is an alert.
+    {
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(60));
+            loop {
+                tick.tick().await;
+                match sqlx::query_scalar::<_, i64>(
+                    r#"SELECT COUNT(*) FROM "User" WHERE role = 'ADMIN'"#,
+                )
+                .fetch_one(&pool)
+                .await
+                {
+                    Ok(n) => metrics::ADMIN_USERS.set(n),
+                    Err(e) => tracing::warn!("admin count for metrics failed: {e}"),
+                }
+            }
+        });
+    }
+    let turnstile =
+        crossword_server::turnstile::Turnstile::from_env().map_err(anyhow::Error::msg)?;
+    if !turnstile.enabled() && !is_local {
+        tracing::warn!("Turnstile is not configured: sign-up, login and reset have no bot check");
+    }
     let app = app.with_state(AppState {
         pool,
         auth,
         events,
         mailer: Mailer::from_env(&env),
         env: env.clone(),
+        turnstile,
     });
 
     // Optionally serve the built wasm frontend on the same origin, so the
@@ -360,6 +399,8 @@ async fn config(State(st): State<AppState>) -> Json<Value> {
     let env = st.env.as_str();
     Json(json!({
         "environment": env,
+        // Public Turnstile key for the sign-up/login/reset widget; null = off.
+        "turnstileSiteKey": st.turnstile.site_key(),
         // Workspace version (bumped by release-plz). The e2e canary polls this
         // after a release to know when Flux has actually rolled the new image.
         "version": env!("CARGO_PKG_VERSION"),
@@ -450,14 +491,32 @@ async fn trpc_post(
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
     let input = body.get("0").cloned().unwrap_or(Value::Null);
+    let ip = auth_routes::client_ip(&headers);
+    let email = input
+        .get("email")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_lowercase());
+    // Bot check on the anonymous forms, before the mail limit so tokenless
+    // bots cannot use up a victim's mail budget either.
+    if matches!(proc.as_str(), "user.signup" | "user.requestPasswordReset") {
+        let token = input.get("turnstileToken").and_then(|v| v.as_str());
+        if st.turnstile.verify(token, &ip).await.is_err() {
+            if proc == "user.signup" {
+                metrics::SIGNUPS
+                    .with_label_values(&["captcha_failed"])
+                    .inc();
+            }
+            metrics::security_event("captcha_failed", &ip, email.as_deref());
+            return envelope(Err("CAPTCHA_FAILED".to_string()));
+        }
+    }
     // Mail-sending procedures take the recipient-keyed limit from `rate_limit`.
     if rate_limit::is_mail_proc(&proc) {
-        let recipient = input
-            .get("email")
-            .and_then(|v| v.as_str())
-            .map(|s| s.trim().to_lowercase())
-            .unwrap_or_default();
+        let recipient = email.clone().unwrap_or_default();
         if !rate_limit::mail().allow(&recipient) {
+            if proc == "user.signup" {
+                metrics::SIGNUPS.with_label_values(&["rejected"]).inc();
+            }
             return envelope(Err("RATE_LIMITED".to_string()));
         }
     }
@@ -467,7 +526,29 @@ async fn trpc_post(
         events: st.events.clone(),
         mailer: st.mailer.clone(),
     };
-    envelope(routers::dispatch(&proc, &input, &ctx).await)
+    let result = routers::dispatch(&proc, &input, &ctx).await;
+    match proc.as_str() {
+        "user.signup" => {
+            let outcome = if result.is_ok() {
+                "created"
+            } else {
+                "rejected"
+            };
+            metrics::SIGNUPS.with_label_values(&[outcome]).inc();
+            if result.is_ok() {
+                metrics::security_event("signup", &ip, email.as_deref());
+            }
+        }
+        "user.requestPasswordReset" => {
+            metrics::PASSWORD_RESET_REQUESTS.inc();
+            metrics::security_event("password_reset_requested", &ip, email.as_deref());
+        }
+        "user.setRole" if result.is_ok() && input["role"].as_str() == Some("ADMIN") => {
+            metrics::security_event("admin_role_granted", &ip, None);
+        }
+        _ => {}
+    }
+    envelope(result)
 }
 
 // ── tRPC WebSocket subscriptions ─────────────────────────────────────────────

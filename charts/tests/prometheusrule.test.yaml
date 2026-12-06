@@ -1,0 +1,87 @@
+# promtool unit tests for the chart's PrometheusRule (rendered with
+# fullname "definitely-not-crosswords"). Run by the `chart-checks` flake check:
+#   helm template ... | yq 'select(.kind=="PrometheusRule") | .spec' > rules.yaml
+#   promtool test rules charts/tests/prometheusrule.test.yaml
+rule_files:
+  - rules.yaml
+evaluation_interval: 1m
+tests:
+  # A restart drops the gauge to 0 for a minute; that is not a new admin.
+  - interval: 1m
+    input_series:
+      - series: 'crosswords_admin_users{service="definitely-not-crosswords"}'
+        values: '2x40 0 2x40'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: CrosswordsAdminAccountAdded
+        exp_alerts: []
+  # A third admin appears: fires.
+  - interval: 1m
+    input_series:
+      - series: 'crosswords_admin_users{service="definitely-not-crosswords"}'
+        values: '2x40 3x40'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: CrosswordsAdminAccountAdded
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "definitely-not-crosswords: the number of ADMIN accounts went up"
+              description: "A new admin appeared. If nobody granted it, treat it as a compromise (security_event=\"admin_role_granted\")."
+  # Another release's series does not trigger this release's alerts.
+  - interval: 1m
+    input_series:
+      - series: 'crosswords_login_attempts_total{service="definitely-not-crosswords-staging",outcome="throttled"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CrosswordsLoginsThrottled
+        exp_alerts: []
+  # Throttling in this release fires.
+  - interval: 1m
+    input_series:
+      - series: 'crosswords_login_attempts_total{service="definitely-not-crosswords",outcome="throttled"}'
+        values: '0 0 0 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: CrosswordsLoginsThrottled
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "definitely-not-crosswords: logins are being throttled"
+              description: "An account or IP went over its failed-login budget. Check security_event=\"login_throttled\" in Loki for the IP."
+  # 51 failures in 10 minutes fires; 50 does not.
+  - interval: 1m
+    input_series:
+      - series: 'crosswords_login_attempts_total{service="definitely-not-crosswords",outcome="failure"}'
+        values: '0+6x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: CrosswordsLoginFailureSpike
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "definitely-not-crosswords: 60 failed logins in 10 minutes"
+              description: "Password guessing or credential stuffing. Security events are in Loki (security_event=\"login_failed\")."
+  - interval: 1m
+    input_series:
+      - series: 'crosswords_login_attempts_total{service="definitely-not-crosswords",outcome="failure"}'
+        values: '0+5x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: CrosswordsLoginFailureSpike
+        exp_alerts: []
+  # 5xx above 5% for 5 minutes fires.
+  - interval: 1m
+    input_series:
+      - series: 'crosswords_http_requests_total{service="definitely-not-crosswords",status="200"}'
+        values: '0+90x20'
+      - series: 'crosswords_http_requests_total{service="definitely-not-crosswords",status="500"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CrosswordsServerErrors
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "definitely-not-crosswords: more than 5% of API requests fail"

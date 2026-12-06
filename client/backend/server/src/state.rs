@@ -6,6 +6,7 @@ use crossword_events::EventBus;
 use sqlx::PgPool;
 
 use crate::mailer::Mailer;
+use crate::turnstile::Turnstile;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -17,6 +18,8 @@ pub struct AppState {
     /// The wasm bundle is shared across envs, so the frontend learns the env at
     /// runtime from `/api/config` rather than a build-time constant.
     pub env: String,
+    /// Bot check on sign-up, password login and reset requests.
+    pub turnstile: Turnstile,
 }
 
 /// Build the auth request from headers (next-auth cookie + optional bearer).

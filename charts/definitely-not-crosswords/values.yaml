@@ -229,9 +229,19 @@ database:
 # Observability Configuration
 observability:
   otel:
-    # The Rust server does not expose OTEL/Prometheus metrics yet (follow-up).
+    # Prometheus metrics on a separate listener (METRICS_PORT): the container
+    # port and a Service port named otel-metrics, which the ServiceMonitor
+    # scrapes. Never exposed through the tunnel.
     enabled: false
     port: 9464
+  # PrometheusRule with security alerts (failed-login spikes, throttling, a
+  # new ADMIN account) and availability alerts (5xx ratio, scrape missing).
+  # Needs otel + serviceMonitor. `labels` must match the Prometheus
+  # ruleSelector (nixlab: release: prometheus).
+  alerts:
+    enabled: false
+    loginFailuresPer10m: 50
+    labels: {}
   serviceMonitor:
     enabled: false
     interval: 15s
@@ -277,6 +287,34 @@ observability:
     labels:
       grafana_dashboard: "1"
 
+
+# CiliumNetworkPolicy (cluster runs Cilium). Off by default; see
+# templates/ciliumnetworkpolicy.yaml.
+networkPolicy:
+  enabled: false
+  # Who may reach the app port: the Cloudflare tunnel connector.
+  ingressFrom:
+    - namespace: ingress
+      labels:
+        app: cloudflare-tunnel
+  # Who may scrape the metrics port (when observability.otel.enabled).
+  metricsFrom:
+    - namespace: monitoring
+      labels:
+        app.kubernetes.io/name: prometheus
+  # Postgres pods in the release namespace, by label (empty: no DB rule).
+  database:
+    port: 5432
+    labels: {}
+  # Outbound HTTPS/SMTP the server makes: payments, Keycloak (JWKS), Turnstile
+  # verification, mail.
+  externalHosts:
+    - { host: api.lemonsqueezy.com, port: 443 }
+    - { host: auth.casazza.io, port: 443 }
+    - { host: challenges.cloudflare.com, port: 443 }
+    - { host: smtp.mx.cloudflare.net, port: 465 }
+  # Raw Cilium egress rules appended as-is (e.g. the tracing collector).
+  extraEgress: []
 
 resources: {}
   # We usually recommend not to specify default resources and to leave this as a conscious

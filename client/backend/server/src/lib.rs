@@ -16,6 +16,7 @@ pub mod scoring;
 pub mod seo;
 pub mod spa;
 pub mod state;
+pub mod telemetry;
 pub mod webhook;
 pub mod wire;
 

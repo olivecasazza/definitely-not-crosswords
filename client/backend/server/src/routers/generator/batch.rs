@@ -1,7 +1,7 @@
 use super::run_generation;
 use crossword_db::AuthUser;
-use sqlx::PgPool;
 use serde_json::Value;
+use sqlx::PgPool;
 use std::sync::Arc;
 
 /// Run multiple generation requests with bounded concurrency. Each request keeps
@@ -17,7 +17,11 @@ pub async fn run_generation_batch(
     let semaphore = Arc::new(tokio::sync::Semaphore::new(limit));
     let mut tasks = Vec::with_capacity(inputs.len());
     for input in inputs {
-        let permit = semaphore.clone().acquire_owned().await.expect("semaphore closed");
+        let permit = semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .expect("semaphore closed");
         let pool = pool.clone();
         let user = user.clone();
         let emit = emit.clone();
@@ -26,5 +30,7 @@ pub async fn run_generation_batch(
             drop(permit);
         }));
     }
-    for task in tasks { let _ = task.await; }
+    for task in tasks {
+        let _ = task.await;
+    }
 }

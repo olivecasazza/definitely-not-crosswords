@@ -1,18 +1,29 @@
+//! Process-wide caches for generator inputs that do not change between
+//! generations: the whole dictionary (loaded once, filtered by word length in
+//! memory, so caller-chosen length ranges cannot grow memory) and the WordNet
+//! frequency table.
+
 use super::dict::RawRow;
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::future::Future;
+use std::sync::{Arc, OnceLock};
+use tokio::sync::OnceCell;
 
-static ROWS: LazyLock<Mutex<HashMap<(i32, i32), Vec<RawRow>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-static FREQUENCY: LazyLock<Mutex<Option<HashMap<String, f64>>>> = LazyLock::new(|| Mutex::new(None));
+static ROWS: OnceCell<Arc<Vec<RawRow>>> = OnceCell::const_new();
+static FREQUENCY: OnceLock<Arc<HashMap<String, f64>>> = OnceLock::new();
 
-pub fn rows_get(key: (i32, i32)) -> Option<Vec<RawRow>> {
-    ROWS.lock().ok()?.get(&key).cloned()
+/// The full dictionary, loaded by `load` on first use. A failed load is not
+/// cached, so the next generation retries it.
+pub async fn rows<F, Fut>(load: F) -> Result<Arc<Vec<RawRow>>, String>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<Vec<RawRow>, String>>,
+{
+    ROWS.get_or_try_init(|| async { load().await.map(Arc::new) })
+        .await
+        .cloned()
 }
-pub fn rows_put(key: (i32, i32), rows: Vec<RawRow>) -> Vec<RawRow> {
-    let mut cache = ROWS.lock().expect("dictionary row cache poisoned");
-    cache.entry(key).or_insert_with(|| rows.clone()).clone()
-}
-pub fn frequency_get_or_init(load: impl FnOnce() -> HashMap<String, f64>) -> HashMap<String, f64> {
-    let mut cache = FREQUENCY.lock().expect("frequency cache poisoned");
-    cache.get_or_insert_with(load).clone()
+
+pub fn frequency(load: impl FnOnce() -> HashMap<String, f64>) -> Arc<HashMap<String, f64>> {
+    FREQUENCY.get_or_init(|| Arc::new(load())).clone()
 }

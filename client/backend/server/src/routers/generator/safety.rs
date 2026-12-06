@@ -1,38 +1,136 @@
-//! Content safety filters for generated crossword words, clues, and topics.
+//! Family-friendly content filter for generated crosswords: answers, clue
+//! glosses and requested topics.
+//!
+//! Deliberately simple: an answer blocklist plus WordNet usage labels.
+//! WordNet marks crude senses in the gloss itself ("obscene terms for ...",
+//! "offensive term for ...", "(vulgar)"), so dropping those senses removes the
+//! adult clue while keeping a clean sense of the same word.
 
+use regex::Regex;
+use std::sync::LazyLock;
+
+/// Answers never placed in a grid, whatever their clue.
 const BLOCKED_WORDS: &[&str] = &[
-    "ANAL", "ANUS", "ASS", "BDSM", "BITCH", "COCK", "CUNT", "DICK", "FAG",
-    "FUCK", "HITLER", "JIZZ", "KILL", "NAZI", "NIGGER", "PENIS", "PORN", "PUSSY",
-    "RAPE", "SHIT", "SLUT", "SPERM", "TITS", "VAGINA", "WHORE", "XANAX", "HEROIN",
-    "COCAINE", "METH", "OPIUM",
+    "ANAL",
+    "ANUS",
+    "ARSE",
+    "ASS",
+    "BASTARD",
+    "BDSM",
+    "BITCH",
+    "BOLLOCKS",
+    "BONER",
+    "BOOB",
+    "BOOBS",
+    "BUGGER",
+    "BUTTHOLE",
+    "CLIT",
+    "CLITORIS",
+    "COCK",
+    "COCAINE",
+    "CRACKHEAD",
+    "CUM",
+    "CUNT",
+    "DAMN",
+    "DICK",
+    "DILDO",
+    "DYKE",
+    "EJACULATE",
+    "EROTIC",
+    "EROTICA",
+    "FAG",
+    "FAGGOT",
+    "FELLATIO",
+    "FUCK",
+    "GENITAL",
+    "GENITALS",
+    "HEROIN",
+    "HOOKER",
+    "HORNY",
+    "INCEST",
+    "JIZZ",
+    "KIKE",
+    "MASTURBATE",
+    "METH",
+    "MOLEST",
+    "NAZI",
+    "NIGGER",
+    "NUDE",
+    "NYMPHO",
+    "ORGASM",
+    "ORGY",
+    "PEDOPHILE",
+    "PENIS",
+    "PIMP",
+    "PISS",
+    "PORN",
+    "PORNO",
+    "PROSTITUTE",
+    "PUBIC",
+    "PUSSY",
+    "RAPE",
+    "RAPIST",
+    "SCROTUM",
+    "SEMEN",
+    "SEX",
+    "SEXY",
+    "SHIT",
+    "SLUT",
+    "SODOMY",
+    "SPERM",
+    "SPIC",
+    "STRIPPER",
+    "TESTICLE",
+    "TITS",
+    "TITTY",
+    "TWAT",
+    "VAGINA",
+    "VIAGRA",
+    "VULVA",
+    "WANK",
+    "WHORE",
 ];
 
-const BLOCKED_GLOSS_PATTERNS: &[&str] = &[
-    "vulgar", "obscene", "offensive", "derogatory", "slur", "sexual", "profan",
-    "sex act", "sexually", "explicit", "insulting",
-];
+/// WordNet usage labels and senses that make a clue unsuitable.
+static BLOCKED_GLOSS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?ix)\b(
+            vulgar | obscene | profan\w* | derogatory | disparaging | slur
+          | offensive\s+(term|name|word|slang) | ethnic\s+(slur|term)
+          | sexual\w* | sex\s+act | copulat\w* | intercourse | genital\w* | erotic\w*
+          | pornograph\w* | prostitut\w* | masturbat\w* | orgasm\w* | fornicat\w*
+          | narcotic | illegal\s+drug | hallucinogen\w*
+        )\b",
+    )
+    .expect("valid regex")
+});
 
-/// Returns true when a dictionary answer is unsuitable for a family-friendly puzzle.
+/// Words in a requested topic that ask for adult or hateful material.
+static BLOCKED_TOPIC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?ix)\b(
+            sex\w* | porn\w* | xxx | nsfw | nud(e|es|ity) | naked | erotic\w* | fetish\w*
+          | kink\w* | adult | obscen\w* | vulgar | profanit\w* | swear\s*words? | curse\s*words?
+          | slurs? | drugs? | gore | gory
+        )\b",
+    )
+    .expect("valid regex")
+});
+
+/// True when `word` must never be an answer.
 pub fn blocked_word(word: &str) -> bool {
-    let normalized = word.trim().to_ascii_uppercase();
-    BLOCKED_WORDS.iter().any(|blocked| *blocked == normalized)
+    let w = word.trim().to_ascii_uppercase();
+    BLOCKED_WORDS.contains(&w.as_str())
 }
 
-/// Returns true when a definition contains a safety-sensitive sense.
+/// True when a definition is a crude, offensive or sexual sense.
 pub fn blocked_gloss(gloss: &str) -> bool {
-    let normalized = gloss.to_ascii_lowercase();
-    BLOCKED_GLOSS_PATTERNS
-        .iter()
-        .any(|pattern| normalized.contains(pattern))
+    BLOCKED_GLOSS.is_match(gloss)
 }
 
-/// Refuse topics which explicitly request adult or hateful material.
+/// True when a requested topic asks for adult or hateful material.
 pub fn adult_topic(topic: &str) -> bool {
-    let normalized = topic.to_ascii_lowercase();
-    BLOCKED_GLOSS_PATTERNS.iter().any(|p| normalized.contains(p))
-        || ["porn", "sex", "xxx", "nsfw", "nude", "nudity", "erotic", "drugs", "gore", "slurs"]
-            .iter()
-            .any(|p| normalized.split_whitespace().any(|word| word == *p))
+    BLOCKED_TOPIC.is_match(topic)
 }
 
 #[cfg(test)]
@@ -40,11 +138,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn blocked_word_is_rejected() { assert!(blocked_word("FUCK")); }
+    fn blocked_answers_are_rejected_case_insensitively() {
+        assert!(blocked_word("fuck"));
+        assert!(blocked_word(" PORN "));
+        assert!(!blocked_word("LIGHTHOUSE"));
+        // Only whole answers: words that merely contain a blocked one stay.
+        assert!(!blocked_word("ASSESS"));
+        assert!(!blocked_word("SUSSEX"));
+    }
+
     #[test]
-    fn offensive_sense_is_rejected() { assert!(blocked_gloss("An offensive insult")); }
+    fn crude_senses_are_rejected_clean_ones_kept() {
+        assert!(blocked_gloss("obscene terms for female genitals"));
+        assert!(blocked_gloss("offensive term for a homosexual man"));
+        assert!(blocked_gloss("a narcotic that is considered a hard drug"));
+        // WordNet's rooster sense of COCK and the military sense of OFFENSIVE.
+        assert!(!blocked_gloss("adult male chicken"));
+        assert!(!blocked_gloss("the action of attacking an enemy"));
+        assert!(!blocked_gloss("an offensive against an enemy"));
+    }
+
     #[test]
-    fn clean_word_is_kept() { assert!(!blocked_word("LIGHTHOUSE")); }
-    #[test]
-    fn adult_topic_is_rejected() { assert!(adult_topic("adult sexual themes")); }
+    fn adult_topics_are_refused_others_allowed() {
+        assert!(adult_topic("Sexy Movie Stars"));
+        assert!(adult_topic("NSFW jokes"));
+        assert!(adult_topic("drugs and parties"));
+        assert!(!adult_topic("Lighthouses and the Sea"));
+        assert!(!adult_topic("Football Offensive Plays"));
+        assert!(!adult_topic("Sussex villages"));
+        assert!(!adult_topic("Ancient Egypt"));
+    }
 }

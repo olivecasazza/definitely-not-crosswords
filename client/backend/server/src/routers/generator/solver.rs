@@ -350,20 +350,50 @@ fn generate(
     (grid, placed)
 }
 
+/// Run `p.runs` independent solver runs (seed `seed_base + run`) on a fixed
+/// pool of worker threads and keep the best valid grid. Each run is
+/// deterministic for its seed, so the result does not depend on scheduling.
 pub fn generate_best(
     d: &Dictionary,
     p: &Params,
+    seed_base: u32,
     emit: &mut dyn FnMut(Value),
 ) -> Result<Best, String> {
-    let mut best: Option<Best> = None;
-
-    for run in 0..p.runs {
-        let seed = (run + 1) as u32;
-        let (grid, placed) = generate(d, p, seed, run + 1, emit);
-
+    let runs = p.runs.max(0) as usize;
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(runs.max(1));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut results = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        let run = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if run >= runs {
+                            break done;
+                        }
+                        let seed = seed_base.wrapping_add(run as u32);
+                        let (grid, placed) = generate(d, p, seed, run as i32 + 1, &mut |_| {});
+                        done.push((run, grid, placed));
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("solver worker panicked"))
+            .collect::<Vec<_>>()
+    });
+    results.sort_by_key(|r| r.0);
+    let mut best = None;
+    for (run, grid, placed) in results {
+        let seed = seed_base.wrapping_add(run as u32);
         if validate_grid(&grid, &placed, &d.dictionary_set, p).is_ok() {
             let score = score_board(&grid, &placed, d);
-            if best.as_ref().is_none_or(|b| score > b.score) {
+            if best.as_ref().is_none_or(|b: &Best| score > b.score) {
                 best = Some(Best {
                     grid,
                     placed,
@@ -372,14 +402,10 @@ pub fn generate_best(
                 });
             }
         }
-
-        emit(json!({
-            "type": "progress", "stage": "solving",
-            "current": run + 1, "total": p.runs,
-            "message": format!("Best so far: {} words", best.as_ref().map(|b| b.placed.len()).unwrap_or(0)),
-        }));
+        emit(
+            json!({"type":"progress","stage":"solving","current":run+1,"total":runs,"message":format!("Best so far: {} words", best.as_ref().map(|b: &Best| b.placed.len()).unwrap_or(0))}),
+        );
     }
-
     best.ok_or_else(|| "No valid crossword was generated.".to_string())
 }
 
@@ -570,7 +596,7 @@ mod tests {
             max_attempts: 80,
         };
         let mut noop = |_: Value| {};
-        let best = generate_best(&d, &p, &mut noop).expect("a valid grid");
+        let best = generate_best(&d, &p, 0, &mut noop).expect("a valid grid");
         // at least two crossing words and the winning grid validates
         assert!(
             best.placed.len() >= 2,

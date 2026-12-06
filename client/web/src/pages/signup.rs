@@ -6,6 +6,11 @@ use wasm_bindgen_futures::spawn_local;
 
 #[component]
 pub fn Signup() -> Element {
+    let site_key = crate::store::use_app_state()
+        .config
+        .read()
+        .as_ref()
+        .and_then(|c| c.turnstile_site_key.clone());
     // Already signed in? Straight to the stashed destination (or Home).
     crate::store::use_guest_only();
 
@@ -196,6 +201,7 @@ pub fn Signup() -> Element {
             let mut error = error.clone();
             let mut success = success.clone();
 
+            let captcha = crate::components::turnstile::token();
             spawn_local(async move {
                 loading.set(true);
                 error.set(String::new());
@@ -207,6 +213,7 @@ pub fn Signup() -> Element {
                         "name": name_v,
                         "username": user_v,
                         "password": pass_v,
+                        "turnstileToken": captcha,
                     })),
                 )
                 .await
@@ -231,9 +238,11 @@ pub fn Signup() -> Element {
                         }
                     }
                     Err(e) => {
-                        error.set(e);
+                        error.set(crate::components::turnstile::explain(e));
                     }
                 }
+                // Turnstile tokens are single-use; a retry needs a fresh one.
+                crate::components::turnstile::reset();
                 loading.set(false);
             });
         }
@@ -396,6 +405,8 @@ pub fn Signup() -> Element {
                             p { class: "error auth-hint", "{confirm_error}" }
                         }
                     }
+
+                    crate::components::turnstile::Turnstile { site_key: site_key.clone() }
 
                     // Submit
                     button {

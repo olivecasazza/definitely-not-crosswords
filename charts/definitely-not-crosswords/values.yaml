@@ -121,6 +121,16 @@ auth:
   origin: "https://definitely-not-crosswords.local"
   nextAuthSecret: "supersecretsecret"
 
+# Cloudflare Turnstile bot check on sign-up, login and password reset. Off
+# unless existingSecret is set. Both keys are read from that Secret (nixlab's
+# tofu writes them to Secret Manager; an ExternalSecret syncs them); siteKey
+# overrides the public key with a literal value.
+turnstile:
+  existingSecret: ""
+  siteKey: ""
+  siteKeyKey: TURNSTILE_SITE_KEY
+  secretKeyKey: TURNSTILE_SECRET_KEY
+
 # Outbound email (verification + password-reset links) over SMTP submission.
 # Off by default: with no credentials the server logs mail bodies instead of
 # sending. Link origin is derived from APP_ENV in the server; set `origin` only

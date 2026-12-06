@@ -196,7 +196,15 @@
                   --set observability.alerts.enabled=true \
                   --set networkPolicy.enabled=true \
                   --set networkPolicy.database.labels.app=postgres \
-                  --set observability.tracing.endpoint=http://tempo:4317 > full.yaml
+                  --set observability.tracing.endpoint=http://tempo:4317 \
+                  --set turnstile.existingSecret=app-secrets > full.yaml
+                for var in TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY; do
+                  [ "$(yq "select(.kind == \"Deployment\") | .spec.template.spec.containers[0].env[] | select(.name == \"$var\") | .valueFrom.secretKeyRef.name" full.yaml)" = app-secrets ] \
+                    || { echo "$var not read from turnstile.existingSecret"; exit 1; }
+                done
+                # A site key without the secret's location must not render.
+                ! helm template definitely-not-crosswords chart -n apps --set turnstile.siteKey=k >/dev/null 2>&1 \
+                  || { echo "turnstile.siteKey rendered without turnstile.existingSecret"; exit 1; }
                 [ "$(yq 'select(.kind == "Deployment") | .spec.template.spec.containers[0].env[] | select(.name == "OTEL_EXPORTER_OTLP_ENDPOINT") | .value' full.yaml)" = "http://tempo:4317" ] \
                   || { echo "tracing endpoint not passed to the server"; exit 1; }
                 ! grep -q OTEL_EXPORTER_OTLP_ENDPOINT defaults.yaml \

@@ -17,6 +17,7 @@ pub mod seo;
 pub mod spa;
 pub mod state;
 pub mod telemetry;
+pub mod turnstile;
 pub mod webhook;
 pub mod wire;
 

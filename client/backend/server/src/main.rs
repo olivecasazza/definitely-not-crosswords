@@ -185,12 +185,18 @@ async fn main() -> anyhow::Result<()> {
             }
         });
     }
+    let turnstile =
+        crossword_server::turnstile::Turnstile::from_env().map_err(anyhow::Error::msg)?;
+    if !turnstile.enabled() && !is_local {
+        tracing::warn!("Turnstile is not configured: sign-up, login and reset have no bot check");
+    }
     let app = app.with_state(AppState {
         pool,
         auth,
         events,
         mailer: Mailer::from_env(&env),
         env: env.clone(),
+        turnstile,
     });
 
     // Optionally serve the built wasm frontend on the same origin, so the
@@ -393,6 +399,8 @@ async fn config(State(st): State<AppState>) -> Json<Value> {
     let env = st.env.as_str();
     Json(json!({
         "environment": env,
+        // Public Turnstile key for the sign-up/login/reset widget; null = off.
+        "turnstileSiteKey": st.turnstile.site_key(),
         // Workspace version (bumped by release-plz). The e2e canary polls this
         // after a release to know when Flux has actually rolled the new image.
         "version": env!("CARGO_PKG_VERSION"),
@@ -488,6 +496,20 @@ async fn trpc_post(
         .get("email")
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_lowercase());
+    // Bot check on the anonymous forms, before the mail limit so tokenless
+    // bots cannot use up a victim's mail budget either.
+    if matches!(proc.as_str(), "user.signup" | "user.requestPasswordReset") {
+        let token = input.get("turnstileToken").and_then(|v| v.as_str());
+        if st.turnstile.verify(token, &ip).await.is_err() {
+            if proc == "user.signup" {
+                metrics::SIGNUPS
+                    .with_label_values(&["captcha_failed"])
+                    .inc();
+            }
+            metrics::security_event("captcha_failed", &ip, email.as_deref());
+            return envelope(Err("CAPTCHA_FAILED".to_string()));
+        }
+    }
     // Mail-sending procedures take the recipient-keyed limit from `rate_limit`.
     if rate_limit::is_mail_proc(&proc) {
         let recipient = email.clone().unwrap_or_default();

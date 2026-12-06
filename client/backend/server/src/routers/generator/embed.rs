@@ -20,7 +20,9 @@ static CANDIDATE_EMBEDDINGS: LazyLock<Mutex<HashMap<String, Vec<f32>>>> =
 
 const MODEL_PATH: &str = "data/crossword/models/all-MiniLM-L6-v2/onnx/model_quantized.onnx";
 const TOKENIZER_PATH: &str = "data/crossword/models/all-MiniLM-L6-v2/tokenizer.json";
-const CANDIDATE_LIMIT: usize = 4000;
+// The highest-quality candidates get topic relevance (embedded once per
+// process; see the cache in score_candidates).
+const CANDIDATE_LIMIT: usize = 8000;
 // Texts per ONNX run (and the progress-report cadence). Measured on 4000
 // length-sorted synthetic candidates (release build; both on a free 24-core
 // box and pinned to 2 cores to mimic the pod's 1500m cpu limit): 32 is the
@@ -257,6 +259,13 @@ pub fn score_candidates(
     let m = model()?;
 
     let topic_emb = embed_one(m, topic)?;
+    // Generic words (HERE, HAVE, THING) sit moderately close to every topic,
+    // so raw similarity ranks them on-theme. Score each word by how much closer
+    // it is to the topic than to neutral text instead.
+    let neutral: Vec<Vec<f32>> = NEUTRAL_ANCHORS
+        .iter()
+        .map(|t| embed_one(m, t))
+        .collect::<Result<_, _>>()?;
 
     candidates.sort_by_key(|c| std::cmp::Reverse(c.quality));
     candidates.truncate(CANDIDATE_LIMIT);
@@ -300,7 +309,12 @@ pub fn score_candidates(
         let cached = cache.lock().unwrap_or_else(|e| e.into_inner());
         for cand in chunk {
             if let Some(emb) = cached.get(&cand.embed_text) {
-                scores.insert(cand.word.clone(), cosine(&topic_emb, emb) as f64);
+                let generic =
+                    neutral.iter().map(|n| cosine(n, emb)).sum::<f32>() / neutral.len() as f32;
+                scores.insert(
+                    cand.word.clone(),
+                    (cosine(&topic_emb, emb) - generic) as f64,
+                );
             }
         }
         emit(
@@ -309,6 +323,13 @@ pub fn score_candidates(
     }
     Ok(scores)
 }
+
+/// Topic-free reference texts; see `score_candidates`.
+const NEUTRAL_ANCHORS: &[&str] = &[
+    "a common everyday word",
+    "things, people, places and actions",
+    "general vocabulary",
+];
 
 #[cfg(test)]
 mod tests {

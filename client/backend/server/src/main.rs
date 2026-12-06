@@ -326,24 +326,41 @@ async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
             .filter(|t| !t.is_empty())
             .collect(),
         _ => [
-            "animals",
-            "science",
-            "music",
-            "history",
-            "food",
-            "sports",
-            "geography",
-            "movies",
-            "space",
-            "nature",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect(),
+            "Lighthouses and the Sea", "Jazz Age", "Volcanoes", "Greek Mythology", "Night Sky",
+            "Board Games", "Tea Around the World", "Ancient Egypt", "The Circus", "Rainforest Animals",
+            "Famous Inventors", "World Capitals", "Ocean Life", "Classic Novels", "Space Exploration",
+            "National Parks", "Musical Instruments", "Weather Wonders", "Dinosaurs", "The Solar System",
+            "Baking Basics", "Garden Flowers", "Winter Sports", "Art Movements", "Famous Bridges",
+            "Wild West", "Renaissance Italy", "Birds of Prey", "The Human Body", "Folklore and Fairies",
+            "Railways", "Desert Life", "Tropical Islands", "Ancient Greece", "The Middle Ages",
+            "Coffee Culture", "Famous Scientists", "World Rivers", "Marine Mammals", "The Olympics",
+            "Shakespeare", "Color and Design", "Robots", "Castle Life", "Rainy Day Activities",
+            "Harvest Festivals", "World Cuisines", "Famous Explorers", "Trees and Forests", "The Moon",
+            "Comedy Classics", "Maps and Cartography", "Mythical Creatures", "The Arctic", "City Skylines",
+            "Famous Painters", "Healthy Habits", "Garden Birds", "Ancient Rome", "Puzzles and Riddles",
+            "Summer Holidays", "Fairy Tales", "The Deep Sea", "Science Fiction", "Famous Leaders",
+            "Canyon Country", "The Alphabet", "Freshwater Lakes", "Space Missions", "Dance Styles",
+            "The Seaside", "Medieval Legends", "Famous Buildings", "Cheese Around the World", "Tennis",
+            "Theater Terms", "Clouds", "Chocolate", "World Wonders", "Pond Life", "Autumn Colors",
+            "Famous Composers", "The Farm", "Volleyball", "Ancient China", "Rocks and Minerals",
+            "The Jungle", "Famous Poets", "Kitchen Tools", "National Flags", "The Renaissance",
+            "Bicycles", "Spring Gardens", "Wildflowers", "The Silk Road", "Space Telescopes",
+            "Famous Detectives", "Household Pets", "The Great Lakes", "Winter Weather", "World Museums",
+            "Sailing", "The Piano", "Fossils", "Famous Journeys", "Picnic Foods", "The Night Garden",
+        ].iter().map(|s| s.to_string()).collect(),
     };
     if topics.is_empty() {
         anyhow::bail!("no seed topics available");
     }
+    let used_titles: std::collections::HashSet<String> = sqlx::query_scalar(
+        r#"SELECT title FROM "Game" WHERE "createdById" = 'platform-system'"#,
+    ).fetch_all(&pool).await?.into_iter()
+        .map(|title: String| title.to_lowercase()).collect();
+    let mut available: Vec<String> = topics.iter()
+        .filter(|t| !used_titles.contains(&t.to_lowercase())).cloned().collect();
+    if available.is_empty() { available = topics.clone(); }
+    let offset = (chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as usize) % available.len();
+    available.rotate_left(offset);
 
     tracing::info!(
         "seeding {count} platform games across {} topics",
@@ -354,7 +371,7 @@ async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
     let noop_emit: Arc<dyn Fn(Value) + Send + Sync> = Arc::new(|_| {});
 
     for i in 0..count {
-        let topic = &topics[i % topics.len()];
+        let topic = &available[i % available.len()];
         tracing::info!("seed {}/{count}: generating topic '{topic}'", i + 1);
         // Give platform games a clean title ("Animals") rather than the generator
         // default ("Generated: animals").

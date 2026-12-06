@@ -5,12 +5,13 @@
 //! part off the tokio runtime.
 
 use super::embed::{self, Candidate};
+use super::safety;
 use super::solver::Params;
 use crate::ctx::sanitised_db_error;
 use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 const WORDNET_COUNT_PATH: &str = "data/crossword/wordnet/dict/cntlist";
 
@@ -120,25 +121,15 @@ fn clean_clue(gloss: &str) -> String {
 }
 
 fn bad_gloss_patterns() -> &'static [regex::Regex] {
-    static PATTERNS: OnceLock<Vec<regex::Regex>> = OnceLock::new();
-    PATTERNS.get_or_init(|| {
+    static PATTERNS: LazyLock<Vec<regex::Regex>> = LazyLock::new(|| {
         [
-            r"(?i)\babbreviation\b",
-            r"(?i)\bacronym\b",
-            r"(?i)\bRoman numeral\b",
-            r"(?i)\bunit of measurement\b",
-            r"(?i)\bgenus\b",
-            r"(?i)\bfamily\b",
-            r"(?i)\btaxonomic\b",
-            r"(?i)\bpidgin\b",
-            r"(?i)\bvariety of zircon\b",
-            r"(?i)\barchaic\b",
-            r"(?i)\bobsolete\b",
-        ]
-        .iter()
-        .map(|p| regex::Regex::new(p).unwrap())
-        .collect()
-    })
+            r"(?i)\babbreviation\b", r"(?i)\bacronym\b", r"(?i)\bRoman numeral\b",
+            r"(?i)\bunit of measurement\b", r"(?i)\bgenus\b", r"(?i)\bfamily\b",
+            r"(?i)\btaxonomic\b", r"(?i)\bpidgin\b", r"(?i)\bvariety of zircon\b",
+            r"(?i)\barchaic\b", r"(?i)\bobsolete\b",
+        ].iter().map(|p| regex::Regex::new(p).unwrap()).collect()
+    });
+    PATTERNS.as_slice()
 }
 
 /// Port of `scoreWordQuality`. Assumes `word` is uppercase ASCII (as seeded).
@@ -240,18 +231,17 @@ pub fn build_dictionary(
         frequency: f64,
         quality: i32,
     }
-    let total_rows = rows.len();
     let scored: Vec<Scored> = rows
         .into_iter()
-        .map(|r| {
+        .filter_map(|r| {
+            if safety::blocked_word(&r.word) { return None; }
+            let safe_defs: Vec<Def> = r.defs.into_iter()
+                .filter(|d| !safety::blocked_gloss(&d.gloss))
+                .collect();
+            if safe_defs.is_empty() { return None; }
             let frequency = frequency.get(&r.word).copied().unwrap_or(0.0);
-            let quality = score_word_quality(&r.word, &r.defs, frequency);
-            Scored {
-                word: r.word,
-                defs: r.defs,
-                frequency,
-                quality,
-            }
+            let quality = score_word_quality(&r.word, &safe_defs, frequency);
+            Some(Scored { word: r.word, defs: safe_defs, frequency, quality })
         })
         .filter(|s| s.quality >= 3)
         .collect();
@@ -292,9 +282,9 @@ pub fn build_dictionary(
         .collect();
     let clue_by_word: HashMap<String, String> = scored
         .iter()
-        .map(|s| {
-            let gloss = s.defs.first().map(|d| d.gloss.as_str()).unwrap_or(&s.word);
-            (s.word.clone(), clean_clue(gloss))
+        .filter_map(|s| {
+            s.defs.iter().find(|d| !safety::blocked_gloss(&d.gloss))
+                .map(|d| (s.word.clone(), clean_clue(&d.gloss)))
         })
         .collect();
     let dictionary_set: HashSet<String> = scored.iter().map(|s| s.word.clone()).collect();

@@ -10,6 +10,7 @@
 
 mod dict;
 mod embed;
+mod safety;
 mod solver;
 
 use crate::ctx::{sanitised_db_error, Ctx};
@@ -405,7 +406,8 @@ pub async fn job_create(input: &Value, ctx: &Ctx) -> Result<Value, String> {
         // No live progress events here — the client gets the result inline.
         let mut noop = |_ev: Value| {};
         let dictionary = dict::build_dictionary(rows, &topic_for_blocking, &mut noop)?;
-        let best = solver::generate_best(&dictionary, &params, &mut noop)?;
+        let seed_base = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        let best = solver::generate_best(&dictionary, &params, seed_base, &mut noop)?;
         solver::validate_grid(
             &best.grid,
             &best.placed,
@@ -470,6 +472,9 @@ fn parse_params(input: &Value) -> Result<(Params, Value, Option<String>), String
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .ok_or("topic is required")?;
+    if safety::adult_topic(&topic) {
+        return Err("BAD_REQUEST: adult or offensive topics are not allowed".to_string());
+    }
     // Bound the grid dimensions: the solver allocates width×height cells and
     // runs a search before `max_attempts` stops it, so an unbounded caller-
     // supplied size is a cheap CPU/memory DoS. 50 is far above any real
@@ -689,7 +694,8 @@ pub async fn run_generation(
             em(json!({ "type": "stage", "stage": "loading-dictionary", "message": "Loading dictionary and scoring candidates" }));
             let dictionary = dict::build_dictionary(rows, &topic, &mut em)?;
             em(json!({ "type": "stage", "stage": "solving", "message": format!("Generating crossword grids ({} runs)", params.runs) }));
-            let best = solver::generate_best(&dictionary, &params, &mut em)?;
+            let seed_base = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+            let best = solver::generate_best(&dictionary, &params, seed_base, &mut em)?;
             em(json!({ "type": "stage", "stage": "validating", "message": "Validating winning grid" }));
             solver::validate_grid(&best.grid, &best.placed, &dictionary.dictionary_set, &params)?;
             em(json!({ "type": "log", "level": "info", "message": format!("Best grid: {} words placed (score {}, seed {})", best.placed.len(), best.score, best.seed) }));
@@ -835,6 +841,27 @@ fn compact_params(p: &Params, raw: &Value) -> Value {
         "minWordLength": p.min_len, "maxWordLength": p.max_len,
         "targetWords": p.target, "runs": p.runs, "maxAttempts": p.max_attempts,
     })
+}
+
+/// Jaccard similarity between two answer sets, case-insensitive.
+pub fn answer_set_jaccard(a: &[String], b: &[String]) -> f64 {
+    use std::collections::HashSet;
+    let left: HashSet<String> = a.iter().map(|s| s.to_ascii_uppercase()).collect();
+    let right: HashSet<String> = b.iter().map(|s| s.to_ascii_uppercase()).collect();
+    if left.is_empty() && right.is_empty() { return 1.0; }
+    let union = left.union(&right).count();
+    if union == 0 { 0.0 } else { left.intersection(&right).count() as f64 / union as f64 }
+}
+
+async fn has_duplicate_published(pool: &PgPool, answers: &[String]) -> Result<bool, String> {
+    let rows = sqlx::query(r#"SELECT q.answer FROM "Game" g JOIN "Question" q ON q."gameId" = g.id WHERE g.published = true"#)
+        .fetch_all(pool).await.map_err(|e| sanitised_db_error("check duplicate games", &e))?;
+    let mut existing = std::collections::HashMap::<String, Vec<String>>::new();
+    for row in rows {
+        let game: String = row.try_get("answer").unwrap_or_default();
+        existing.entry(game.clone()).or_default().push(game);
+    }
+    Ok(existing.values().any(|set| answer_set_jaccard(set, answers) > 0.5))
 }
 
 async fn finalize_success(

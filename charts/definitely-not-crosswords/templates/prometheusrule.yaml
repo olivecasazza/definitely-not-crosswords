@@ -1,0 +1,57 @@
+{{- if .Values.observability.alerts.enabled }}
+{{- $svc := include "definitely-not-crosswords.fullname" . }}
+# Security and availability alerts on the server's own metrics. Series are
+# scoped to this release by the `service` label the ServiceMonitor adds.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $svc }}
+  labels:
+    {{- include "definitely-not-crosswords.labels" . | nindent 4 }}
+    {{- with .Values.observability.alerts.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ $svc }}-security
+      rules:
+        - alert: CrosswordsLoginFailureSpike
+          expr: sum(increase(crosswords_login_attempts_total{service="{{ $svc }}",outcome="failure"}[10m])) > {{ .Values.observability.alerts.loginFailuresPer10m }}
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $svc }}: {{`{{ $value | printf \"%.0f\" }}`}} failed logins in 10 minutes"
+            description: Password guessing or credential stuffing. Security events are in Loki (security_event="login_failed").
+        - alert: CrosswordsLoginsThrottled
+          expr: sum(increase(crosswords_login_attempts_total{service="{{ $svc }}",outcome="throttled"}[10m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $svc }}: logins are being throttled"
+            description: An account or IP went over its failed-login budget. Check security_event="login_throttled" in Loki for the IP.
+        - alert: CrosswordsAdminAccountAdded
+          expr: max(crosswords_admin_users{service="{{ $svc }}"}) > max(max_over_time(crosswords_admin_users{service="{{ $svc }}"}[6h] offset 15m))
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $svc }}: the number of ADMIN accounts went up"
+            description: A new admin appeared. If nobody granted it, treat it as a compromise (security_event="admin_role_granted").
+    - name: {{ $svc }}-availability
+      rules:
+        - alert: CrosswordsServerErrors
+          expr: |
+            sum(rate(crosswords_http_requests_total{service="{{ $svc }}",status=~"5.."}[5m]))
+              / sum(rate(crosswords_http_requests_total{service="{{ $svc }}"}[5m])) > 0.05
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $svc }}: more than 5% of API requests fail"
+        - alert: CrosswordsMetricsMissing
+          expr: absent(up{service="{{ $svc }}"} == 1)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $svc }}: Prometheus cannot scrape the server"
+{{- end }}

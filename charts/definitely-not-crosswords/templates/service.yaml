@@ -11,5 +11,12 @@ spec:
       targetPort: http
       protocol: TCP
       name: http
+    {{- if .Values.observability.otel.enabled }}
+    # Scraped by the ServiceMonitor; the tunnel only routes to `http`.
+    - port: {{ .Values.observability.otel.port | default 9464 }}
+      targetPort: otel-metrics
+      protocol: TCP
+      name: otel-metrics
+    {{- end }}
   selector:
     {{- include "definitely-not-crosswords.selectorLabels" . | nindent 4 }}

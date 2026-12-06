@@ -40,52 +40,27 @@ pub struct RawRow {
 /// Async: pull dictionary words (with up to 8 definitions each) in the length
 /// range. Owned + Send so the caller can move it into `spawn_blocking`.
 pub async fn fetch_rows(pool: &PgPool, p: &Params) -> Result<Vec<RawRow>, String> {
-    let rows = sqlx::query(
-        r#"
-        SELECT w.word,
-          COALESCE((
-            SELECT json_agg(json_build_object('pos', d."partOfSpeech"::text, 'gloss', d.gloss))
-            FROM (
-              SELECT dd."partOfSpeech", dd.gloss
-              FROM "DictionaryDefinition" dd WHERE dd."wordId" = w.id LIMIT 8
-            ) d
-          ), '[]'::json) AS defs
-        FROM "DictionaryWord" w
-        WHERE w.length BETWEEN $1 AND $2
-          AND EXISTS (SELECT 1 FROM "DictionaryDefinition" dd WHERE dd."wordId" = w.id)
-        ORDER BY w.length DESC, w.word ASC
-        "#,
-    )
-    .bind(p.min_len)
-    .bind(p.max_len)
-    .fetch_all(pool)
-    .await
-    .map_err(|e| sanitised_db_error("load the dictionary words", &e))?;
-
-    Ok(rows
-        .into_iter()
-        .map(|r| {
-            let word: String = r.get("word");
-            let defs_json: Value = r.get("defs");
-            let defs = defs_json
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .map(|d| Def {
-                            pos: d["pos"].as_str().unwrap_or("").to_string(),
-                            gloss: d["gloss"].as_str().unwrap_or("").to_string(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            RawRow { word, defs }
-        })
-        .collect())
+    let key = (p.min_len, p.max_len);
+    if let Some(rows) = super::cache::rows_get(key) { return Ok(rows); }
+    let rows = sqlx::query(r#"SELECT w.word, COALESCE((SELECT json_agg(json_build_object('pos', d."partOfSpeech"::text, 'gloss', d.gloss)) FROM (SELECT dd."partOfSpeech", dd.gloss FROM "DictionaryDefinition" dd WHERE dd."wordId" = w.id LIMIT 8) d), '[]'::json) AS defs FROM "DictionaryWord" w WHERE w.length BETWEEN $1 AND $2 AND EXISTS (SELECT 1 FROM "DictionaryDefinition" dd WHERE dd."wordId" = w.id) ORDER BY w.length DESC, w.word ASC"#)
+        .bind(p.min_len).bind(p.max_len).fetch_all(pool).await
+        .map_err(|e| sanitised_db_error("load the dictionary words", &e))?;
+    let parsed = rows.into_iter().map(|r| {
+        let word: String = r.get("word");
+        let defs_json: Value = r.get("defs");
+        let defs = defs_json.as_array().map(|arr| arr.iter().map(|d| Def { pos: d["pos"].as_str().unwrap_or("").to_string(), gloss: d["gloss"].as_str().unwrap_or("").to_string() }).collect()).unwrap_or_default();
+        RawRow { word, defs }
+    }).collect();
+    Ok(super::cache::rows_put(key, parsed))
 }
 
 /// Read WordNet `cntlist` (`tag_cnt sense_key sense_number`) into a per-lemma
 /// frequency total, mirroring `loadWordNetFrequencyScores`. Missing file => empty.
 fn load_frequency_scores() -> HashMap<String, f64> {
+    super::cache::frequency_get_or_init(load_frequency_scores_uncached)
+}
+
+fn load_frequency_scores_uncached() -> HashMap<String, f64> {
     let mut scores: HashMap<String, f64> = HashMap::new();
     let Ok(contents) = std::fs::read_to_string(WORDNET_COUNT_PATH) else {
         return scores;

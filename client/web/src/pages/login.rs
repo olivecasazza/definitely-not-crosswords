@@ -151,7 +151,14 @@ pub fn Login() -> Element {
                             .unwrap_or(false);
 
                         if is_error {
-                            error.set("Invalid email or password.".to_string());
+                            let throttled = url_str
+                                .as_deref()
+                                .is_some_and(|u| u.contains("error=TooManyAttempts"));
+                            error.set(if throttled {
+                                "Too many sign-in attempts. Wait 15 minutes, or reset your password.".to_string()
+                            } else {
+                                "Invalid email or password.".to_string()
+                            });
                             loading.set(false);
                         } else {
                             // Refresh the shared session in place and router-nav

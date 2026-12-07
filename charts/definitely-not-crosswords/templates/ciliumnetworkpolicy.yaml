@@ -42,6 +42,14 @@ spec:
             - port: {{ $.Values.observability.otel.port | default 9464 | quote }}
               protocol: TCP
     {{- end }}
+    {{- with $np.metricsFromEntities }}
+    # A host-network Prometheus scrapes from the node, not as its own pod.
+    - fromEntities: {{ toJson . }}
+      toPorts:
+        - ports:
+            - port: {{ $.Values.observability.otel.port | default 9464 | quote }}
+              protocol: TCP
+    {{- end }}
     {{- end }}
   egress:
     - toEndpoints:

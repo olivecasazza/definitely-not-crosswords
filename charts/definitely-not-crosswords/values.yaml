@@ -324,6 +324,10 @@ networkPolicy:
     - namespace: monitoring
       labels:
         app.kubernetes.io/name: prometheus
+  # Cilium entities that may scrape the metrics port, for a Prometheus on the
+  # host network (its traffic comes from a node: host, remote-node, and
+  # kube-apiserver on a control-plane node).
+  metricsFromEntities: []
   # Postgres pods in the release namespace, by label (empty: no DB rule).
   database:
     port: 5432

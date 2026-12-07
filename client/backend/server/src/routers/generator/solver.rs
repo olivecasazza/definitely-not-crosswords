@@ -285,8 +285,17 @@ fn find_best_placements(
                     } else {
                         0.0
                     };
+                    // `topic` is normalized relevance (0..=1, see
+                    // dict::normalize_relevance); weighted so the theme beats
+                    // frequency/quality (each worth at most ~50) for a word.
+                    let theme_bonus = if d.topic_words.contains(word) {
+                        100.0
+                    } else {
+                        0.0
+                    };
                     let score = crossing_count(grid, &candidate, p) as f64 * 50.0
-                        + topic * 100.0
+                        + topic * 250.0
+                        + theme_bonus
                         + quality * 5.0
                         + (freq + 1.0).ln() * 8.0
                         + len_score;
@@ -547,7 +556,9 @@ fn score_board(grid: &Grid, placed: &[Placed], d: &Dictionary) -> f64 {
         .iter()
         .filter(|w| d.topic_words.contains(&w.word))
         .count() as f64;
-    placed.len() as f64 * 1000.0 + filled * 10.0 + topic_word_count * 25.0 + topic_score
+    // A full grid still wins (1000 per word), but two or three extra theme
+    // words outweigh one extra filler word.
+    placed.len() as f64 * 1000.0 + filled * 10.0 + topic_word_count * 400.0 + topic_score * 50.0
 }
 
 #[cfg(test)]

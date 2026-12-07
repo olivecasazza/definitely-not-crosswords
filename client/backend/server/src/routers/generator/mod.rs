@@ -637,6 +637,33 @@ fn build_result(best: &solver::Best, d: &dict::Dictionary, p: &Params, topic: &s
     }
 }
 
+/// Load the dictionary and embed every candidate word once, so the first
+/// user's generation does not pay the one-off cost (~40s on the production
+/// dictionary). Best-effort: a failure only means the first generation pays it.
+pub async fn warm_caches(pool: PgPool) {
+    let started = std::time::Instant::now();
+    let Ok((params, _, _)) = parse_params(&json!({ "params": { "topic": "general knowledge" } }))
+    else {
+        return;
+    };
+    let rows = match dict::fetch_rows(&pool, &params).await {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::warn!("generator warm-up: dictionary not loaded: {e}");
+            return;
+        }
+    };
+    let built = tokio::task::spawn_blocking(move || {
+        dict::build_dictionary(rows, "general knowledge", &mut |_| {}).map(|_| ())
+    })
+    .await;
+    match built {
+        Ok(Ok(())) => tracing::info!("generator caches warm in {:?}", started.elapsed()),
+        Ok(Err(e)) => tracing::warn!("generator warm-up failed: {e}"),
+        Err(e) => tracing::warn!("generator warm-up panicked: {e}"),
+    }
+}
+
 /// Drive a full streaming generation: validate, create the job row, run the
 /// (blocking) embedding + solver off the runtime, persist the game, and push
 /// `started` / progress / `completed` | `failed` events through `emit_ws`.

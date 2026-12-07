@@ -240,6 +240,26 @@ fn candidate_embed_text(word: &str, defs: &[Def]) -> String {
     format!("{}: {}", word.to_lowercase(), glosses)
 }
 
+/// Size of the theme vocabulary the solver favours (see `normalize_relevance`).
+const THEME_WORDS: usize = 200;
+
+/// Map raw topic relevance onto 0..=1 per topic: the median candidate is 0, the
+/// top 1% are 1. Raw cosine ranges differ by topic and model, so fixed solver
+/// weights only mean the same thing on a normalized scale.
+fn normalize_relevance(raw: HashMap<String, f64>) -> HashMap<String, f64> {
+    let mut sorted: Vec<f64> = raw.values().copied().collect();
+    if sorted.is_empty() {
+        return raw;
+    }
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let median = sorted[sorted.len() / 2];
+    let top = sorted[((sorted.len() - 1) as f64 * 0.99) as usize];
+    let span = (top - median).max(f64::EPSILON);
+    raw.into_iter()
+        .map(|(w, s)| (w, ((s - median) / span).clamp(0.0, 1.0)))
+        .collect()
+}
+
 /// CPU-bound: score quality, run the embedding model for topic relevance, and
 /// assemble the indexes the solver needs. Port of `loadDictionary`'s body.
 pub fn build_dictionary(
@@ -299,14 +319,17 @@ pub fn build_dictionary(
             quality: s.quality,
         })
         .collect();
-    let topic_scores = embed::score_candidates(topic, candidates, emit)?;
+    let raw_scores = embed::score_candidates(topic, candidates, emit)?;
+    let topic_scores = normalize_relevance(raw_scores);
 
-    // top 800 topic words
+    // The theme vocabulary: the most relevant words, and only clearly relevant
+    // ones (a narrow topic has fewer than THEME_WORDS good matches).
     let mut by_topic: Vec<(&String, f64)> = topic_scores.iter().map(|(w, s)| (w, *s)).collect();
     by_topic.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     let topic_words: HashSet<String> = by_topic
         .iter()
-        .take(800)
+        .take(THEME_WORDS)
+        .filter(|(_, s)| *s >= 0.5)
         .map(|(w, _)| (*w).clone())
         .collect();
 
@@ -371,4 +394,21 @@ pub fn build_dictionary(
         by_letter,
         by_length,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relevance_is_normalized_median_zero_top_one() {
+        let raw: HashMap<String, f64> = (0..100)
+            .map(|i| (format!("W{i}"), i as f64 / 100.0))
+            .collect();
+        let n = normalize_relevance(raw);
+        assert_eq!(n["W0"], 0.0);
+        assert_eq!(n["W50"], 0.0);
+        assert_eq!(n["W99"], 1.0);
+        assert!((n["W74"] - 24.0 / 48.0).abs() < 1e-9);
+    }
 }

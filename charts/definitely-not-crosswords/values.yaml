@@ -308,6 +308,12 @@ observability:
 # templates/ciliumnetworkpolicy.yaml.
 networkPolicy:
   enabled: false
+  # Hostname-precise egress (toFQDNs + Cilium's DNS proxy). Needs a working
+  # Cilium DNS proxy: with transparent DNS proxy mode on some routing setups
+  # (nixlab: WireGuard/direct routing) proxied lookups never get an answer and
+  # every DNS query times out. false: plain DNS, and externalHosts allowed by
+  # port to destinations outside the cluster.
+  fqdn: false
   # Who may reach the app port: the Cloudflare tunnel connector.
   ingressFrom:
     - namespace: ingress
@@ -318,6 +324,10 @@ networkPolicy:
     - namespace: monitoring
       labels:
         app.kubernetes.io/name: prometheus
+  # Cilium entities that may scrape the metrics port, for a Prometheus on the
+  # host network (its traffic comes from a node: host, remote-node, and
+  # kube-apiserver on a control-plane node).
+  metricsFromEntities: []
   # Postgres pods in the release namespace, by label (empty: no DB rule).
   database:
     port: 5432

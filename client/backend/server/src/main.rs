@@ -155,7 +155,13 @@ async fn main() -> anyhow::Result<()> {
     // and open a span per request for trace export.
     let app = app
         .route_layer(axum::middleware::from_fn(metrics::track))
-        .route_layer(tower_http::trace::TraceLayer::new_for_http());
+        // INFO, not tower-http's default DEBUG: the default `info` filter
+        // would drop every request span before it reached the exporter.
+        .route_layer(
+            tower_http::trace::TraceLayer::new_for_http().make_span_with(
+                tower_http::trace::DefaultMakeSpan::new().level(tracing::Level::INFO),
+            ),
+        );
 
     // Metrics on their own listener, never behind the public tunnel port.
     metrics::init();

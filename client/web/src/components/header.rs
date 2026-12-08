@@ -18,6 +18,7 @@ use crate::store::use_app_state;
 use crate::{set_light_class, Route};
 use dioxus::prelude::*;
 use gloo_storage::{LocalStorage, Storage};
+use panel_kit::widgets::button::Button;
 
 #[component]
 pub fn AppHeader() -> Element {
@@ -73,7 +74,7 @@ pub fn AppHeader() -> Element {
                 if let Some(g) = resume {
                     Link {
                         to: Route::GamePlay { id: g.id.clone() },
-                        class: "app-btn app-btn-active resume-btn",
+                        class: "pk-btn primary resume-btn",
                         title: "Resume \"{g.title}\"",
                         "▶ "
                         span { class: "resume-label", "Resume" }
@@ -81,9 +82,11 @@ pub fn AppHeader() -> Element {
                 }
                 if show_beta_chip {
                     div { class: "beta-wrap",
-                        button {
-                            class: "beta-chip tap-44",
-                            onclick: move |_| {
+                        Button {
+                            class: "pk-btn beta-chip",
+                            pressed: Some(beta_open()),
+                            aria_expanded: beta_open(),
+                            on_press: move |_| {
                                 let next = !beta_open();
                                 beta_open.set(next);
                             },
@@ -104,14 +107,14 @@ pub fn AppHeader() -> Element {
                         }
                     }
                 }
-                button {
-                    class: "icon-btn",
+                Button {
+                    class: "pk-btn icon-btn",
                     // Icon-only control: the glyph is the whole content, so
                     // without a name a screen reader announces "sun" or
                     // "moon" (or nothing) and never the action.
                     aria_label: if light() { "Switch to light theme" } else { "Switch to dark theme" },
                     title: if light() { "Switch to light theme" } else { "Switch to dark theme" },
-                    onclick: move |_| {
+                    on_press: move |_| {
                         let next = !light();
                         light.set(next);
                         set_light_class(next);
@@ -145,7 +148,7 @@ pub fn AppHeader() -> Element {
                             a { class: "navlink signout-btn", href: "/api/auth/signout", "Sign out" }
                         },
                         None => rsx! {
-                            Link { to: Route::Login {}, class: "app-btn app-btn-active", "Sign in" }
+                            Link { to: Route::Login {}, class: "pk-btn primary", "Sign in" }
                         },
                     }
                 }
@@ -179,7 +182,7 @@ const HEADER_CSS: &str = "
      2px, and it is transparent-but-present on EVERY navlink so toggling the
      active route cannot reflow the row. Reserving it on all links is the point
      — only the colour differs — so this is NOT the source of the uneven box;
-     the box itself is normalised to .app-btn's 44px here instead. */
+     the box itself is normalised to .pk-btn's 44px here instead. */
   border-bottom: 2px solid transparent;
   transition: color .15s ease;
 }
@@ -192,7 +195,7 @@ const HEADER_CSS: &str = "
    one filled primary (Sign in / Resume). A yellow border + transparent bg made
    BETA the loudest thing in the strip; keep the hue as a quiet cue but drop
    the box so it reads like the nav links beside it. */
-.beta-chip {
+.pk-btn.beta-chip {
   font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 700;
   letter-spacing: .08em; padding: .2rem .45rem; cursor: pointer;
   background: transparent; color: var(--color-warning);

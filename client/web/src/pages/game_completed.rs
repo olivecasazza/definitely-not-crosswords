@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use panel_kit::widgets::button::Button;
 use panel_kit::{PanelKind, PanelWin};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -191,8 +192,8 @@ pub fn GameCompleted(id: String) -> Element {
                                 p { class: "muted", style: "font-size: var(--fs-xs);", "The requested game could not be found." }
                                 p { class: "error", style: "font-size: var(--fs-xs);", "{e}" }
                                 div { class: "row",
-                                    button { class: "app-btn", onclick: move |_| data_res.restart(), "Retry" }
-                                    Link { to: Route::Games {}, class: "app-btn", "Back to Lobby" }
+                                    Button {  on_press: move |_| data_res.restart(), "Retry" }
+                                    Link { to: Route::Games {}, class: "pk-btn", "Back to Lobby" }
                                 }
                             }
                         }
@@ -202,7 +203,7 @@ pub fn GameCompleted(id: String) -> Element {
                             div { class: "app-card", style: "max-width: 28rem; width: 100%; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; font-family: monospace;",
                                 span { class: "error", style: "font-size: var(--fs-sm); font-weight: 700; text-transform: uppercase;", "Game Not Found" }
                                 p { class: "muted", style: "font-size: var(--fs-xs);", "This completed game could not be found." }
-                                Link { to: Route::Games {}, class: "app-btn", style: "text-align: center; margin-top: .5rem;", "Back to Lobby" }
+                                Link { to: Route::Games {}, class: "pk-btn", style: "text-align: center; margin-top: .5rem;", "Back to Lobby" }
                             }
                         }
                     },
@@ -285,10 +286,10 @@ pub fn GameCompleted(id: String) -> Element {
                                             }
                                         }
                                         div { style: "display: flex; gap: .75rem;",
-                                            button {
-                                                class: "app-btn",
+                                            Button {
+
                                                 style: "flex: 1; justify-content: center; font-size: var(--fs-md); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;",
-                                                onclick: move |_| {
+                                                on_press: move |_| {
                                                     // This page is public, so the current URL is shareable as-is.
                                                     let url = web_sys::window()
                                                         .and_then(|w| w.location().href().ok())
@@ -299,10 +300,10 @@ pub fn GameCompleted(id: String) -> Element {
                                                 "Copy result link"
                                             }
                                             if let Some(share_text) = share_text {
-                                                button {
-                                                    class: "app-btn",
+                                                Button {
+
                                                     style: "flex: 1; justify-content: center; font-size: var(--fs-md); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;",
-                                                    onclick: move |_| {
+                                                    on_press: move |_| {
                                                         copy_to_clipboard(&share_text);
                                                         state.toast(crate::store::Severity::Success, "Copied");
                                                     },
@@ -408,7 +409,7 @@ pub fn GameCompleted(id: String) -> Element {
                             div { class: "app-card", style: "max-width: 28rem; width: 100%; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; font-family: monospace;",
                                 span { class: "error", style: "font-size: var(--fs-sm); font-weight: 700; text-transform: uppercase;", "Game Not Found" }
                                 p { class: "muted", style: "font-size: var(--fs-xs);", "This completed game could not be found." }
-                                Link { to: Route::Games {}, class: "app-btn", style: "text-align: center; margin-top: .5rem;", "← Back to Lobby" }
+                                Link { to: Route::Games {}, class: "pk-btn", style: "text-align: center; margin-top: .5rem;", "← Back to Lobby" }
                             }
                         }
                     },
@@ -445,11 +446,11 @@ pub fn GameCompleted(id: String) -> Element {
                                         if !start_error.read().is_empty() {
                                             p { class: "error", style: "font-size: var(--fs-xs); margin: 0;", "{start_error}" }
                                         }
-                                        button {
-                                            class: "app-btn app-btn-active",
+                                        Button {
+                                            class: "pk-btn primary",
                                             style: "justify-content: center;",
                                             disabled: *is_starting.read(),
-                                            onclick: move |_| {
+                                            on_press: move |_| {
                                                 let game_id = game_id.clone();
                                                 let mut is_starting = is_starting;
                                                 let mut start_error = start_error;
@@ -509,13 +510,13 @@ pub fn GameCompleted(id: String) -> Element {
                                 div { style: "display: flex; gap: .75rem;",
                                     Link {
                                         to: Route::Stats {},
-                                        class: "app-btn",
+                                        class: "pk-btn",
                                         style: "flex: 1; justify-content: center; text-align: center; font-size: var(--fs-md); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--pastel-yellow); border-color: color-mix(in srgb, var(--pastel-yellow) 30%, transparent);",
                                         "Career Stats →"
                                     }
                                     Link {
                                         to: Route::Games {},
-                                        class: "app-btn",
+                                        class: "pk-btn",
                                         style: "flex: 1; justify-content: center; text-align: center; font-size: var(--fs-md); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;",
                                         "← Back to Lobby"
                                     }

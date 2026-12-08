@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use panel_kit::widgets::button::Button;
 use panel_kit::{PanelKind, PanelWin};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -604,7 +605,7 @@ pub fn Stats() -> Element {
                         Some(Some(Ok(stats))) if stats.games_played == 0 => rsx! {
                             div { class: "app-card", style: "padding: 3rem; text-align: center; font-size: var(--fs-xs); color: var(--text-secondary); display: flex; flex-direction: column; align-items: center; gap: 1rem;",
                                 span { "No games played yet on this profile." }
-                                Link { to: Route::Games {}, class: "app-btn", style: "font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--pastel-yellow);", "Launch a Game" }
+                                Link { to: Route::Games {}, class: "pk-btn", style: "font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--pastel-yellow);", "Launch a Game" }
                             }
                         },
                         Some(Some(Ok(stats))) => rsx! {
@@ -623,7 +624,7 @@ pub fn Stats() -> Element {
                             span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; margin-top: .125rem;", "Compare your career performance side-by-side" }
                         }
                         select {
-                            class: "app-input pk-select",
+                            class: "pk-select",
                             style: "padding: .5rem 1.75rem .5rem .75rem; font-size: var(--fs-md); font-family: monospace; text-transform: uppercase; font-weight: 700; max-width: 20rem;",
                             value: "{selected_opponent_id}",
                             onchange: move |e| selected_opponent_id.clone().set(e.value()),
@@ -785,7 +786,7 @@ pub fn Stats() -> Element {
                                                                     }
                                                                     Link {
                                                                         to: Route::GameCompleted { id: m.game_id.clone() },
-                                                                        class: "app-btn",
+                                                                        class: "pk-btn",
                                                                         style: "font-size: var(--fs-md); padding: .25rem .625rem; text-transform: uppercase; font-weight: 700;",
                                                                         "Stats"
                                                                     }
@@ -826,7 +827,7 @@ pub fn Stats() -> Element {
                             } else {
                                 div { style: "display: flex; gap: .5rem; align-items: center; flex-wrap: wrap;",
                                     input {
-                                        class: "app-input", style: "flex: 1; min-width: 8rem; padding: .5rem .75rem; font-size: var(--fs-md);",
+                                        class: "pk-input", style: "flex: 1; min-width: 8rem; padding: .5rem .75rem; font-size: var(--fs-md);",
                                         placeholder: "Team name", value: "{team_name}",
                                         oninput: move |e| team_name.set(e.value()),
                                     }
@@ -834,9 +835,9 @@ pub fn Stats() -> Element {
                                         input { r#type: "checkbox", checked: "{team_private}", onchange: move |e| team_private.set(e.checked()) }
                                         "Private"
                                     }
-                                    button {
-                                        class: "app-btn app-btn-active", style: "font-size: var(--fs-md);",
-                                        onclick: move |_| {
+                                    Button {
+                                        class: "pk-btn primary", style: "font-size: var(--fs-md);",
+                                        on_press: move |_| {
                                             let name = team_name.peek().clone();
                                             if name.trim().len() < 2 {
                                                 state.toast(Severity::Error, "Team name must be at least 2 characters.");
@@ -885,9 +886,9 @@ pub fn Stats() -> Element {
                                                             span { class: "muted", style: "font-size: var(--fs-2xs);", "invited by {inv.invited_by}" }
                                                         }
                                                         div { style: "display: flex; gap: .4rem;",
-                                                            button {
-                                                                class: "app-btn app-btn-active", style: "font-size: var(--fs-md);",
-                                                                onclick: move |_| {
+                                                            Button {
+                                                                class: "pk-btn primary", style: "font-size: var(--fs-md);",
+                                                                on_press: move |_| {
                                                                     let id = iid_a.clone();
                                                                     let nm = tname.clone();
                                                                     spawn_local(async move {
@@ -899,9 +900,9 @@ pub fn Stats() -> Element {
                                                                 },
                                                                 "Accept"
                                                             }
-                                                            button {
-                                                                class: "app-btn", style: "font-size: var(--fs-md);",
-                                                                onclick: move |_| {
+                                                            Button {
+                                                                 style: "font-size: var(--fs-md);",
+                                                                on_press: move |_| {
                                                                     let id = iid_d.clone();
                                                                     spawn_local(async move {
                                                                         match net::mutation("team.respondToInvite", Some(json!({ "inviteId": id, "accept": false }))).await {
@@ -956,9 +957,9 @@ pub fn Stats() -> Element {
                                                             }
                                                             div { style: "display: flex; gap: .4rem;",
                                                                 if t.is_owner {
-                                                                    button {
-                                                                        class: "app-btn", style: "font-size: var(--fs-md);",
-                                                                        onclick: move |_| {
+                                                                    Button {
+                                                                         style: "font-size: var(--fs-md);",
+                                                                        on_press: move |_| {
                                                                             let id = tid_vis.clone();
                                                                             spawn_local(async move {
                                                                                 match net::mutation("team.setVisibility", Some(json!({ "teamId": id, "visibility": next_vis }))).await {
@@ -970,9 +971,9 @@ pub fn Stats() -> Element {
                                                                         "Make {next_vis}"
                                                                     }
                                                                 }
-                                                                button {
-                                                                    class: "app-btn", style: "font-size: var(--fs-md);",
-                                                                    onclick: move |_| {
+                                                                Button {
+                                                                     style: "font-size: var(--fs-md);",
+                                                                    on_press: move |_| {
                                                                         let id = tid.clone();
                                                                         let nm = tname.clone();
                                                                         spawn_local(async move {
@@ -989,13 +990,13 @@ pub fn Stats() -> Element {
                                                         if !full {
                                                             div { style: "display: flex; gap: .4rem;",
                                                                 input {
-                                                                    class: "app-input", style: "flex: 1; padding: .35rem .6rem; font-size: var(--fs-md);",
+                                                                    class: "pk-input", style: "flex: 1; padding: .35rem .6rem; font-size: var(--fs-md);",
                                                                     placeholder: "invite by username or email", value: "{cur_input}",
                                                                     oninput: move |e| { invite_inputs.write().insert(tid_input.clone(), e.value()); },
                                                                 }
-                                                                button {
-                                                                    class: "app-btn", style: "font-size: var(--fs-md);",
-                                                                    onclick: move |_| {
+                                                                Button {
+                                                                     style: "font-size: var(--fs-md);",
+                                                                    on_press: move |_| {
                                                                         let id = tid_inv.clone();
                                                                         let who = invite_inputs.peek().get(&id).cloned().unwrap_or_default();
                                                                         if who.trim().is_empty() { return; }
@@ -1045,9 +1046,9 @@ pub fn Stats() -> Element {
                                                     }
                                                     span { style: "font-weight: 700; font-family: monospace; color: var(--pastel-yellow);", "{t.total_score}" }
                                                     if joinable {
-                                                        button {
-                                                            class: "app-btn", style: "font-size: var(--fs-md);",
-                                                            onclick: move |_| {
+                                                        Button {
+                                                             style: "font-size: var(--fs-md);",
+                                                            on_press: move |_| {
                                                                 let id = t.id.clone();
                                                                 let nm = t.name.clone();
                                                                 spawn_local(async move {
@@ -1095,15 +1096,15 @@ pub fn Stats() -> Element {
                                                         span { style: "font-weight: 700; font-size: var(--fs-sm);", "{t.name}" }
                                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "{t.member_count}/{t.max_size} members" }
                                                     }
-                                                    span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; border: 1px solid var(--border-app); padding: 0 .3rem;", "{t.visibility}" }
+                                                    {ui::tag(&t.visibility.to_lowercase(), panel_kit::badge::BadgeTone::Neutral)}
                                                     if is_member {
                                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "member" }
                                                     } else if full {
                                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "full" }
                                                     } else if joinable {
-                                                        button {
-                                                            class: "app-btn", style: "font-size: var(--fs-md);",
-                                                            onclick: move |_| {
+                                                        Button {
+                                                             style: "font-size: var(--fs-md);",
+                                                            on_press: move |_| {
                                                                 let id = t.id.clone();
                                                                 let nm = t.name.clone();
                                                                 spawn_local(async move {
@@ -1565,11 +1566,11 @@ fn match_log_section(rows: &[HistoryRow], mut page: Signal<usize>) -> Element {
                 }
             }
             div { style: "display: flex; align-items: center; justify-content: space-between; gap: .75rem;",
-                button {
-                    class: "app-btn",
+                Button {
+
                     style: "font-size: var(--fs-md);",
                     disabled: at_start,
-                    onclick: move |_| {
+                    on_press: move |_| {
                         let cur = *page.peek();
                         if cur > 0 {
                             page.set(cur - 1);
@@ -1580,11 +1581,11 @@ fn match_log_section(rows: &[HistoryRow], mut page: Signal<usize>) -> Element {
                 span { class: "muted", style: "font-size: var(--fs-2xs); font-family: monospace; text-transform: uppercase;",
                     "{from}–{end} of {total}"
                 }
-                button {
-                    class: "app-btn",
+                Button {
+
                     style: "font-size: var(--fs-md);",
                     disabled: at_end,
-                    onclick: move |_| {
+                    on_press: move |_| {
                         let cur = *page.peek();
                         page.set((cur + 1).min(pages - 1));
                     },
@@ -1632,7 +1633,7 @@ fn legacy_match_log(stats: &CareerStats) -> Element {
                                     }
                                     Link {
                                         to: Route::GameCompleted { id: game.id.clone() },
-                                        class: "app-btn",
+                                        class: "pk-btn",
                                         style: "font-size: var(--fs-md); padding: .25rem .625rem; text-transform: uppercase; font-weight: 700;",
                                         "Review"
                                     }

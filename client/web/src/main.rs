@@ -17,6 +17,7 @@ use components::{
 };
 use dioxus::prelude::*;
 use gloo_storage::{LocalStorage, Storage};
+use panel_kit::widgets::button::Button;
 use panel_kit::CSS as PANEL_CSS;
 use store::provide_app_state;
 use styles::DESIGN;
@@ -188,10 +189,10 @@ fn PageErrorPanel(errors: ErrorContext, recover: Signal<u32>) -> Element {
             }
             p { class: "muted", "The rest of the app still works." }
             div { class: "app-error-actions",
-                button {
-                    class: "app-btn app-btn-active",
+                Button {
+                    class: "pk-btn primary",
                     r#type: "button",
-                    onclick: move |_| {
+                    on_press: move |_| {
                         let _ = retry_errors.clear_errors();
                         let next = *recover.peek() + 1;
                         recover.set(next);
@@ -200,7 +201,7 @@ fn PageErrorPanel(errors: ErrorContext, recover: Signal<u32>) -> Element {
                 }
                 Link {
                     to: Route::Home {},
-                    class: "app-btn",
+                    class: "pk-btn",
                     onclick: move |_| {
                         let _ = errors.clear_errors();
                         let next = *recover.peek() + 1;
@@ -219,7 +220,7 @@ fn NotFound(segments: Vec<String>) -> Element {
         div { class: "container",
             h1 { "404" }
             p { class: "muted", "No page at /{segments.join(\"/\")}" }
-            Link { to: Route::Home {}, class: "app-btn", "Go home" }
+            Link { to: Route::Home {}, class: "pk-btn", "Go home" }
         }
     }
 }

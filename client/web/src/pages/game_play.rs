@@ -12,6 +12,7 @@
 //! subscription only pushes into `actions`, so everything recomputes for free.
 //! Selection snapshots a mutable `game_action_data` (the in-progress word).
 
+use crate::components::ui;
 use crossword_core::game::{
     board_size as compute_board_size, board_state_from_actions, compute_answer_map, ActionType,
     Cell, Direction, GameAction, Question, QuestionWithAnswerMap,
@@ -20,7 +21,9 @@ use dioxus::prelude::*;
 use futures::channel::mpsc;
 use futures::StreamExt;
 use gloo_timers::future::{IntervalStream, TimeoutFuture};
+use panel_kit::badge::BadgeTone;
 use panel_kit::loading::ProgressBar;
+use panel_kit::widgets::button::Button;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -583,7 +586,7 @@ fn PlayStatusLoading() -> Element {
                 // error state's recovery row needs, so the card cannot resize
                 // when the state flips.
                 div { class: "gp-status-actions", aria_hidden: "true",
-                    Link { to: Route::Games {}, class: "app-btn", "Back to games" }
+                    Link { to: Route::Games {}, class: "pk-btn", "Back to games" }
                 }
             }
         }
@@ -621,10 +624,10 @@ fn PlayStatusError(message: String) -> Element {
                     p { class: "gp-status-detail", "{message}" }
                 }
                 div { class: "gp-status-actions",
-                    // `.app-btn`, whose border is --text-secondary (6.9:1 dark /
+                    // `.pk-btn`, whose border is --text-secondary (6.9:1 dark /
                     // 7.2:1 light) after the DEF-188 D1 fix — a control boundary
                     // needs 3:1 and --border-app is 1.19:1 on the dark card.
-                    Link { to: Route::Games {}, class: "app-btn", "Back to games" }
+                    Link { to: Route::Games {}, class: "pk-btn", "Back to games" }
                 }
             }
         }
@@ -2362,21 +2365,23 @@ fn render_clues(
                 div { class: "cw-head-right",
                     span { class: "{sync_cls}", role: "status", "{sync_line}" }
                     if matches!(sync, SyncState::Failed) {
-                        button {
-                            class: "cw-sync-retry",
-                            onclick: move |_| retry(),
+                        Button {
+                            class: "pk-btn cw-sync-retry",
+                            on_press: move |_| retry(),
                             "Retry"
                         }
                     }
                         div { class: "cw-tabs",
-                            button {
-                                class: if across_active { "cw-tab cw-tab-active-across" } else { "cw-tab" },
-                                onclick: move |_| toggle_a(Direction::Across),
+                            Button {
+                                class: if across_active { "pk-btn cw-tab cw-tab-active-across" } else { "pk-btn cw-tab" },
+                                pressed: Some(across_active),
+                                on_press: move |_| toggle_a(Direction::Across),
                                 "Across"
                             }
-                            button {
-                                class: if down_active { "cw-tab cw-tab-active-down" } else { "cw-tab" },
-                                onclick: move |_| toggle_dir(Direction::Down),
+                            Button {
+                                class: if down_active { "pk-btn cw-tab cw-tab-active-down" } else { "pk-btn cw-tab" },
+                                pressed: Some(down_active),
+                                on_press: move |_| toggle_dir(Direction::Down),
                                 "Down"
                             }
                         }
@@ -2474,14 +2479,14 @@ fn render_clues(
                                                             onclick: unselect_a,
                                                             "ESC to clear"
                                                         }
-                                                        button {
-                                                            class: "cw-btn-cancel",
-                                                            onclick: unselect_b,
+                                                        Button {
+                                                            class: "pk-btn cw-btn-cancel",
+                                                            on_press: unselect_b,
                                                             "Cancel"
                                                         }
-                                                        button {
-                                                            class: "cw-btn-guess",
-                                                            onclick: move |_| submit(),
+                                                        Button {
+                                                            class: "pk-btn cw-btn-guess",
+                                                            on_press: move |_| submit(),
                                                             "Guess"
                                                         }
                                                     }
@@ -2614,10 +2619,10 @@ fn render_players_strip(
                             Identicon { seed: uid.clone(), size: 16 }
                             span { "{name}" }
                             if is_you {
-                                span { class: "cw-chip-tag", "you" }
+                                {ui::tag("you", BadgeTone::Warn)}
                             }
                             if is_owner {
-                                span { class: "cw-chip-tag", "host" }
+                                {ui::tag("host", BadgeTone::Info)}
                             }
                             if let Some((n, d)) = sel {
                                 span { class: "cw-chip-clue", style: "color: {color};",
@@ -2636,9 +2641,9 @@ fn render_players_strip(
                 }
             }
             {pill}
-            button {
-                class: "cw-invite-btn",
-                onclick: move |e| copy_invite(e),
+            Button {
+                class: "pk-btn cw-invite-btn",
+                on_press: move |e| copy_invite(e),
                 if invite_copied { "Link copied ✓" } else { "Copy invite link" }
             }
         }
@@ -2708,9 +2713,9 @@ fn render_conn_pill(
                 span { class: "cw-conn-attempt", "({n}/{net::MAX_RETRY_ATTEMPTS})" }
             }
             if variant == "error" {
-                button {
-                    class: "cw-conn-retry",
-                    onclick: move |e| retry_now(e),
+                Button {
+                    class: "pk-btn cw-conn-retry",
+                    on_press: move |e| retry_now(e),
                     "Retry now"
                 }
             }
@@ -2734,10 +2739,10 @@ fn render_join_overlay(
                     p { class: "muted",
                         "You're watching live. Join to start filling the grid with everyone else."
                     }
-                    button {
-                        class: "cw-btn-guess",
+                    Button {
+                        class: "pk-btn cw-btn-guess",
                         disabled: joining,
-                        onclick: move |e| join_game(e),
+                        on_press: move |e| join_game(e),
                         if joining { "Joining…" } else { "Join game" }
                     }
                     if !join_error.is_empty() {
@@ -2745,7 +2750,7 @@ fn render_join_overlay(
                     }
                 } else {
                     p { class: "muted", "You're watching live. Sign in to join the grid." }
-                    Link { to: Route::Login {}, class: "app-btn app-btn-active", "Sign in" }
+                    Link { to: Route::Login {}, class: "pk-btn primary", "Sign in" }
                 }
             }
         }
@@ -2774,7 +2779,6 @@ const GAME_CSS: &str = r#"
 .cw-roster-line { flex-basis: 100%; font-family: var(--font-sans); font-size: var(--fs-2xs);
   font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
 .cw-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border-app); border-bottom-width: 2px; font-size: var(--fs-xs); font-family: var(--font-sans); color: var(--text-primary); background: var(--bg-card); }
-.cw-chip-tag { font-size: var(--fs-2xs); font-family: var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); border: 1px solid var(--border-app); padding: 0 4px; }
 .cw-chip-clue { font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .cw-invite-btn { margin-left: auto; padding: 4px 12px; position: relative; font-family: var(--font-sans); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border: 1px solid var(--border-app); background: transparent; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
 .cw-invite-btn:hover { color: var(--text-primary); border-color: var(--border-hover); }

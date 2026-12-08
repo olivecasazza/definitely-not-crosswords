@@ -38,6 +38,7 @@ async fn non_admins_are_refused_before_any_query() {
 }
 
 #[tokio::test]
+#[ignore = "requires disposable live DB; run with --ignored and DATABASE_URL"]
 async fn admin_approves_a_draft_and_takes_it_down_again() {
     let pool = common::pool().await;
     let ctx = common::ctx(&pool, &common::admin_user());

@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
 use dioxus::prelude::*;
+use panel_kit::badge::BadgeTone;
+use panel_kit::widgets::button::Button;
 use panel_kit::{PanelKind, PanelWin};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -9,7 +11,7 @@ use crossword_core::fmt::plural;
 
 use crate::components::game_list::status;
 use crate::components::generation_progress::{GenerationProgress, Progress};
-use crate::components::ui::{SectionTabs, StatTile};
+use crate::components::ui::{self, SectionTabs, StatTile};
 use crate::net;
 use crate::store::{use_app_state, AppState, Severity};
 use crate::Route;
@@ -302,7 +304,7 @@ fn upgrade_card() -> Element {
                 "Pro members generate unlimited puzzles."
             }
             if pro_checkout {
-                Link { to: Route::Profile {}, class: "app-btn app-btn-active", "Upgrade to Pro" }
+                Link { to: Route::Profile {}, class: "pk-btn primary", "Upgrade to Pro" }
             } else {
                 span { class: "muted", "Pro opens soon." }
             }
@@ -395,8 +397,8 @@ pub fn GameNew(id: String) -> Element {
                     p { class: "muted", style: "font-size: var(--fs-sm);", "This puzzle could not be found or is not available to start." }
                     p { class: "error", style: "font-size: var(--fs-xs); font-family: monospace;", "{e}" }
                     div { class: "row",
-                        button { class: "app-btn", onclick: move |_| details_res.restart(), "Retry" }
-                        Link { to: Route::Games {}, class: "app-btn", "Back to Games" }
+                        Button {  on_press: move |_| details_res.restart(), "Retry" }
+                        Link { to: Route::Games {}, class: "pk-btn", "Back to Games" }
                     }
                 }
             },
@@ -442,7 +444,7 @@ pub fn GameNew(id: String) -> Element {
                             p { class: "muted", style: "font-size: var(--fs-xs); margin: 0;",
                                 "Generate a custom crossword from any topic you like."
                             }
-                            Link { to: Route::Login {}, class: "app-btn app-btn-active", "Sign in" }
+                            Link { to: Route::Login {}, class: "pk-btn primary", "Sign in" }
                         }
                     },
                     Some(Some(_)) => rsx! {
@@ -472,7 +474,7 @@ pub fn GameNew(id: String) -> Element {
                                 }
                                 input {
                                     id: "gn-topic",
-                                    class: "app-input",
+                                    class: "pk-input",
                                     style: "padding: .75rem 1rem; font-size: 1.125rem; width: 100%;",
                                     r#type: "text",
                                     placeholder: "e.g. deep sea creatures",
@@ -494,10 +496,10 @@ pub fn GameNew(id: String) -> Element {
                                 }
                             }
                             // Advanced disclosure
-                            button {
-                                class: "app-btn",
+                            Button {
+
                                 style: "align-self: flex-start;",
-                                onclick: move |_| {
+                                on_press: move |_| {
                                     let cur = *advanced_open.peek();
                                     advanced_open.set(!cur);
                                 },
@@ -513,7 +515,7 @@ pub fn GameNew(id: String) -> Element {
                                         label { class: "muted", style: "display: flex; flex-direction: column; gap: .25rem; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em;",
                                             {lbl}
                                             input {
-                                                class: "app-input",
+                                                class: "pk-input",
                                                 style: "padding: .375rem .5rem; font-size: var(--fs-md);",
                                                 r#type: "number",
                                                 min: "{min_v}",
@@ -537,11 +539,11 @@ pub fn GameNew(id: String) -> Element {
                             if exhausted {
                                 {upgrade_card()}
                             } else {
-                                button {
-                                    class: "app-btn app-btn-active",
+                                Button {
+                                    class: "pk-btn primary",
                                     style: "justify-content: center; font-weight: 700;",
                                     disabled: gen_running || topic_empty,
-                                    onclick: move |_| {
+                                    on_press: move |_| {
                                         let t = topic.read().trim().to_string();
                                         if t.is_empty() {
                                             return;
@@ -585,7 +587,7 @@ pub fn GameNew(id: String) -> Element {
                                         "{details.title}"
                                     }
                                 }
-                                span { class: "gn-chip", "{details.source.to_lowercase()}" }
+                                {ui::tag(&details.source.to_lowercase(), BadgeTone::Neutral)}
                             }
                             // Stat tiles
                             div { class: "gn-stats",
@@ -661,10 +663,10 @@ pub fn GameNew(id: String) -> Element {
                                 } else {
                                     div { class: "app-card", style: "padding: 1rem; display: flex; flex-direction: column; gap: .75rem; border-color: var(--color-error); flex-shrink: 0;",
                                         p { class: "error", style: "font-size: var(--fs-sm); margin: 0;", "{gen.error}" }
-                                        button {
-                                            class: "app-btn",
+                                        Button {
+
                                             style: "justify-content: center;",
-                                            onclick: move |_| {
+                                            on_press: move |_| {
                                                 // Clone out first: run_generation writes
                                                 // last_recipe, so no read guard may be
                                                 // held across the call.
@@ -691,11 +693,11 @@ pub fn GameNew(id: String) -> Element {
                                     if !gen.publish_error.read().is_empty() {
                                         p { class: "error", style: "font-size: var(--fs-xs); margin: 0;", "{gen.publish_error}" }
                                     }
-                                    button {
-                                        class: "app-btn app-btn-active",
+                                    Button {
+                                        class: "pk-btn primary",
                                         style: "justify-content: center; font-weight: 700;",
                                         disabled: *gen.publishing.read(),
-                                        onclick: move |_| publish_and_play(gid.clone(), gen, nav),
+                                        on_press: move |_| publish_and_play(gid.clone(), gen, nav),
                                         if *gen.publishing.read() { "Starting…" } else { "Play it now" }
                                     }
                                 }
@@ -806,20 +808,20 @@ pub fn GameNew(id: String) -> Element {
                         if !start_error.read().is_empty() {
                             p { class: "error", style: "font-size: var(--fs-sm);", "{start_error}" }
                         }
-                        button {
-                            class: "app-btn app-btn-active",
+                        Button {
+                            class: "pk-btn primary",
                             style: "justify-content: center;",
                             disabled: *is_starting.read(),
-                            onclick: move |_| handle_start(),
+                            on_press: move |_| handle_start(),
                             if *is_starting.read() { "Starting..." } else { "{action_label}" }
                         }
                         // Invite row: co-op start, then share the join URL.
                         if show_coop_button {
-                            button {
-                                class: "app-btn",
+                            Button {
+
                                 style: "justify-content: center;",
                                 disabled: *coop_starting.read(),
-                                onclick: move |_| handle_coop(),
+                                on_press: move |_| handle_coop(),
                                 if *coop_starting.read() { "Starting..." } else { "Start co-op" }
                             }
                         }
@@ -852,8 +854,8 @@ pub fn GameNew(id: String) -> Element {
                                         p { class: "gn-invite-label muted", "Share this link to play co-op" }
                                         code { class: "gn-invite-url", "{url}" }
                                         div { style: "display: flex; flex-direction: row; gap: .5rem; flex-wrap: wrap;",
-                                            button { class: "app-btn", onclick: copy_link, "Copy link" }
-                                            button { class: "app-btn app-btn-active", onclick: enter_game, "Enter game →" }
+                                            Button {  on_press: copy_link, "Copy link" }
+                                            Button { class: "pk-btn primary", on_press: enter_game, "Enter game →" }
                                         }
                                     }
                                 }
@@ -861,7 +863,7 @@ pub fn GameNew(id: String) -> Element {
                         }
                         // Panel footer
                         div { style: "margin-top: auto; padding-top: 1rem;",
-                            Link { to: Route::Games {}, class: "app-btn", style: "justify-content: center;", "← Back to Games" }
+                            Link { to: Route::Games {}, class: "pk-btn", style: "justify-content: center;", "← Back to Games" }
                         }
                     }
                 }
@@ -876,9 +878,6 @@ pub fn GameNew(id: String) -> Element {
 }
 
 const NEW_CSS: &str = "
-.gn-chip { padding: .375rem .75rem; border: 1px solid var(--border-app); background: var(--bg-cell-empty);
-  font-size: var(--fs-xs); font-family: var(--mono, monospace); text-transform: uppercase;
-  letter-spacing: .05em; color: var(--text-secondary); white-space: nowrap; }
 .gn-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .75rem; }
 /* The silhouette takes the panel's remaining height and scales inside it —
    a fixed-pixel svg in a viewport-sized panel parks half the canvas empty. */

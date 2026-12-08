@@ -6,16 +6,12 @@
 
 use dioxus::prelude::*;
 use panel_kit::widgets::button::Button;
-use panel_kit::widgets::table::table;
 use panel_kit_core::widgets::data_table::{Align, ColumnKind};
-use panel_kit_core::widgets::table::{
-    ColumnWidth, TableCell, TableColumn, TableModel, TableRow, TableView,
-};
 use serde::Deserialize;
 use serde_json::json;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::ui::{ConfirmModal, Drawer};
+use crate::components::ui::{text_table, Col, ConfirmModal, Drawer};
 use crate::net;
 use crossword_core::fmt::format_date;
 
@@ -57,52 +53,6 @@ struct GridPreview {
     grid: GridDims,
     cells: Vec<Vec<Option<String>>>,
     questions: Vec<GridQuestion>,
-}
-
-/// A column: key, title, kind, alignment, fixed width in `ch` (0: flexible).
-type Col = (&'static str, &'static str, ColumnKind, Align, u16);
-
-/// A text table from columns and `(row id, cells)`, painted by panel-kit's
-/// table component (sorting, filtering, keyboard focus come with it).
-fn text_table(
-    name: &str,
-    cols: &[Col],
-    rows: Vec<(String, Vec<String>)>,
-    on_row: Option<EventHandler<String>>,
-) -> Element {
-    let model = TableModel {
-        columns: cols
-            .iter()
-            .map(|&(key, title, kind, align, ch)| TableColumn {
-                key: key.to_string(),
-                title: title.to_string(),
-                width: if ch == 0 {
-                    ColumnWidth::Flex { weight: 1 }
-                } else {
-                    ColumnWidth::Fixed { value: ch }
-                },
-                align,
-                kind,
-            })
-            .collect(),
-        rows: rows
-            .into_iter()
-            .map(|(id, cells)| TableRow {
-                id,
-                cells: cells.into_iter().map(TableCell::Text).collect(),
-                tags: Vec::new(),
-            })
-            .collect(),
-    };
-    let refs: Vec<&TableRow> = model.rows.iter().collect();
-    table(
-        name,
-        TableView {
-            columns: &model.columns,
-            rows: &refs,
-        },
-        on_row,
-    )
 }
 
 const GAME_COLS: &[Col] = &[

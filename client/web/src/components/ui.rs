@@ -3,6 +3,11 @@
 
 use crate::store::use_app_state;
 use dioxus::prelude::*;
+use panel_kit::widgets::table::table;
+use panel_kit_core::widgets::data_table::{Align, ColumnKind};
+use panel_kit_core::widgets::table::{
+    ColumnWidth, TableCell, TableColumn, TableModel, TableRow, TableView,
+};
 
 /// Global toast stack, rendered once in the shell. Desktop: top-right.
 /// Mobile: bottom-center. Queue via `AppState::toast(severity, msg)`;
@@ -207,4 +212,62 @@ pub fn SquarePulse() -> Element {
             }
         }
     }
+}
+
+/// A small panel-kit badge for a status or marker ("YOU", "draft",
+/// "verified"). Read-only: clicks do nothing.
+pub fn tag(value: &str, tone: panel_kit::badge::BadgeTone) -> Element {
+    use panel_kit::badge::{Badge, BadgeKind, BadgeSpec};
+    let mut spec = BadgeSpec::new("tag", value, BadgeKind::Generic);
+    spec.small = true;
+    spec.tone = Some(tone);
+    rsx! {
+        Badge { spec, on_action: move |_| {} }
+    }
+}
+
+/// A column: key, title, kind, alignment, fixed width in `ch` (0: flexible).
+pub type Col = (&'static str, &'static str, ColumnKind, Align, u16);
+
+/// A text table from columns and `(row id, cells)`, painted by panel-kit's
+/// table component (sorting, filtering, keyboard focus come with it).
+pub fn text_table(
+    name: &str,
+    cols: &[Col],
+    rows: Vec<(String, Vec<String>)>,
+    on_row: Option<EventHandler<String>>,
+) -> Element {
+    let model = TableModel {
+        columns: cols
+            .iter()
+            .map(|&(key, title, kind, align, ch)| TableColumn {
+                key: key.to_string(),
+                title: title.to_string(),
+                width: if ch == 0 {
+                    ColumnWidth::Flex { weight: 1 }
+                } else {
+                    ColumnWidth::Fixed { value: ch }
+                },
+                align,
+                kind,
+            })
+            .collect(),
+        rows: rows
+            .into_iter()
+            .map(|(id, cells)| TableRow {
+                id,
+                cells: cells.into_iter().map(TableCell::Text).collect(),
+                tags: Vec::new(),
+            })
+            .collect(),
+    };
+    let refs: Vec<&TableRow> = model.rows.iter().collect();
+    table(
+        name,
+        TableView {
+            columns: &model.columns,
+            rows: &refs,
+        },
+        on_row,
+    )
 }

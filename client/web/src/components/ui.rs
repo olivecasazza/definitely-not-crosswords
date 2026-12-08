@@ -234,6 +234,20 @@ pub fn tag(value: &str, tone: panel_kit::badge::BadgeTone) -> Element {
     }
 }
 
+/// A fixed column width in `ch` that never clips its own header: the larger
+/// of what the cells need and the title plus 4ch. Headers are uppercase and
+/// letter-spaced (wider per character than body `ch`) and share the cell with
+/// the sort mark, padding and resize grip, so a width sized to the values
+/// alone ellipsises short titles ("GAM…").
+pub fn fit_ch(title: &str, content_ch: u16) -> u16 {
+    content_ch.max(title.chars().count() as u16 + 4)
+}
+
+/// [`fit_ch`] as the CSS length panel-kit's `DataColumnSpec::width` takes.
+pub fn fit_width(title: &str, content_ch: u16) -> String {
+    format!("{}ch", fit_ch(title, content_ch))
+}
+
 /// A column: key, title, kind, alignment, fixed width in `ch` (0: flexible).
 pub type Col = (&'static str, &'static str, ColumnKind, Align, u16);
 
@@ -254,7 +268,9 @@ pub fn text_table(
                 width: if ch == 0 {
                     ColumnWidth::Flex { weight: 1 }
                 } else {
-                    ColumnWidth::Fixed { value: ch }
+                    ColumnWidth::Fixed {
+                        value: fit_ch(title, ch),
+                    }
                 },
                 align,
                 kind,

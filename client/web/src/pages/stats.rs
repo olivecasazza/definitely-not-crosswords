@@ -1160,20 +1160,20 @@ fn leaderboard_table(entries: Vec<LeaderboardEntry>, current_email: Option<Strin
         DataColumnSpec::new("rank", "#")
             .number()
             .align(Align::Right)
-            .width("5ch"),
+            .width(crate::components::ui::fit_width("#", 5)),
         DataColumnSpec::new("player", "Player"),
         DataColumnSpec::new("games", "Games")
             .number()
             .align(Align::Right)
-            .width("7ch"),
+            .width(crate::components::ui::fit_width("Games", 7)),
         DataColumnSpec::new("accuracy", "Acc")
             .number()
             .align(Align::Right)
-            .width("7ch"),
+            .width(crate::components::ui::fit_width("Acc", 7)),
         DataColumnSpec::new("score", "Score")
             .number()
             .align(Align::Right)
-            .width("9ch"),
+            .width(crate::components::ui::fit_width("Score", 9)),
     ];
     let is_me = |e: &LeaderboardEntry| {
         current_email.is_some() && e.email.as_deref() == current_email.as_deref()

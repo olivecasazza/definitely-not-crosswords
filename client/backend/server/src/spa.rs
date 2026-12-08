@@ -110,11 +110,10 @@ where
 {
     // Assets live under /_assets/<content-hash>/ (see client/flake.nix), so
     // bytes at a given URL never change — cache them forever. BUT only stamp
-    // `immutable` on a real 200: `SetResponseHeaderLayer:: overriding` fires on
-    // every response including ServeDir's 404s, and a
-    // `immutable, max-age=31536000` on a transiently-missing asset is what
-    // pinned a year-long cached 404 at the edge (DEF-140/145/152). Errors get
-    // no explicit max-age, so the edge revalidates them.
+    // `immutable` on a real 200: a transiently-missing asset marked
+    // `immutable, max-age=31536000` pinned a year-long cached 404 at the edge
+    // (DEF-140/145/152). Errors get `no-store` — with no header at all the edge
+    // still keeps a 404 for its default TTL (see `assets::CacheControlOnOk`).
     let assets = ServiceBuilder::new().layer(CacheControlOnOkLayer).service(
         tower_http::services::ServeDir::new(format!("{dist}/_assets")),
     );

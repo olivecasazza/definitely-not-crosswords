@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::ui::{text_table, Col, ConfirmModal, Drawer};
+use crate::components::ui::{fit_width, text_table, Col, ConfirmModal, Drawer};
 use crate::net;
 use crossword_core::fmt::format_date;
 
@@ -55,12 +55,69 @@ struct GridPreview {
     questions: Vec<GridQuestion>,
 }
 
-const GAME_COLS: &[Col] = &[
-    ("title", "Title", ColumnKind::Text, Align::Left, 0),
-    ("creator", "Creator", ColumnKind::Text, Align::Left, 24),
-    ("created", "Created", ColumnKind::Text, Align::Left, 16),
-    ("words", "Words", ColumnKind::Number, Align::Right, 9),
-];
+/// The draft or live game list on panel-kit's table. Creator and date fold
+/// away on a narrow panel so the title keeps its room.
+fn games_table(id: &str, games: Vec<ReviewGame>, open: EventHandler<String>) -> Element {
+    use panel_kit::widgets::data_table::{
+        Control, DataColumnSpec, DataTable, TableData, TableDefaults, Value,
+    };
+    let columns = vec![
+        DataColumnSpec::new("title", "Title"),
+        DataColumnSpec::new("creator", "Creator")
+            .narrow()
+            .width(fit_width("Creator", 24)),
+        DataColumnSpec::new("created", "Created")
+            .narrow()
+            .width(fit_width("Created", 16)),
+        DataColumnSpec::new("words", "Words")
+            .number()
+            .align(Align::Right)
+            .width(fit_width("Words", 7)),
+    ];
+    let creators: Vec<String> = games.iter().map(creator).collect();
+    let dates: Vec<String> = games
+        .iter()
+        .map(|g| g.created_at.as_deref().map(format_date).unwrap_or_default())
+        .collect();
+    let mut builder = TableData::builder(&columns);
+    for (i, g) in games.iter().enumerate() {
+        builder.row(
+            &g.id,
+            [
+                Value::Text(&g.title),
+                Value::Text(&creators[i]),
+                Value::Text(&dates[i]),
+                Value::Number(g.words as f64),
+            ],
+        );
+    }
+    let data = builder.build();
+    let cell = move |(row, col): (usize, usize)| -> Element {
+        let Some(g) = games.get(row) else {
+            return rsx! {};
+        };
+        match col {
+            0 => rsx! { "{g.title}" },
+            1 => rsx! { span { class: "muted", "{creators[row]}" } },
+            2 => rsx! { span { class: "muted", "{dates[row]}" } },
+            _ => rsx! { "{g.words}" },
+        }
+    };
+    rsx! {
+        DataTable {
+            id: "{id}",
+            label: "Games",
+            columns,
+            data,
+            cell: cell,
+            defaults: TableDefaults::default(),
+            toolbar: vec![Control::Quick, Control::Columns, Control::Tally],
+            placeholder: "filter games",
+            on_row: open,
+            empty: rsx! { span { class: "muted", "No games here." } },
+        }
+    }
+}
 
 const CLUE_COLS: &[Col] = &[
     ("n", "#", ColumnKind::Number, Align::Right, 6),
@@ -167,21 +224,7 @@ pub fn AdminDrafts() -> Element {
         });
     };
 
-    let rows: Vec<(String, Vec<String>)> = games
-        .read()
-        .iter()
-        .map(|g| {
-            (
-                g.id.clone(),
-                vec![
-                    g.title.clone(),
-                    creator(g),
-                    g.created_at.as_deref().map(format_date).unwrap_or_default(),
-                    g.words.to_string(),
-                ],
-            )
-        })
-        .collect();
+    let list = games.read().clone();
     let live = show_live();
     let sel_game = selected().and_then(|i| games.read().get(i).cloned());
 
@@ -209,11 +252,10 @@ pub fn AdminDrafts() -> Element {
             if !error.read().is_empty() {
                 div { class: "error admin-cell-b", role: "alert", {error.read().clone()} }
             }
-            {text_table(
+            {games_table(
                 if live { "admin-live-games" } else { "admin-draft-games" },
-                GAME_COLS,
-                rows,
-                Some(EventHandler::new(open)),
+                list,
+                EventHandler::new(open),
             )}
             if has_more() {
                 Button {

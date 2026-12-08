@@ -1,6 +1,7 @@
 //! `game_list` router — port of server/trpc/router/gameList.ts, plus the
 //! daily-puzzle proc `game.getDaily` (B14).
 use crate::ctx::{sanitised_db_error, Ctx};
+use crossword_db::Capability;
 use serde_json::{json, Value};
 use sqlx::Row;
 use std::collections::{HashMap, HashSet};
@@ -17,6 +18,8 @@ pub async fn try_handle(proc: &str, input: &Value, ctx: &Ctx) -> Option<Result<V
     match proc {
         "gameList.get" => Some(get(input, ctx).await),
         "game.getDaily" => Some(get_daily(ctx).await),
+        "admin.listGames" => Some(admin_list_games(input, ctx).await),
+        "admin.setGamePublished" => Some(admin_set_game_published(input, ctx).await),
         _ => None,
     }
 }
@@ -406,4 +409,86 @@ async fn get(_input: &Value, ctx: &Ctx) -> Result<Value, String> {
     }
 
     Ok(json!(result))
+}
+
+// ── Admin: draft review ─────────────────────────────────────────────────────
+
+/// Page size for `admin.listGames`.
+const ADMIN_GAMES_PAGE: i64 = 50;
+
+/// admin.listGames `{ published: bool, offset?: number }` — games for review,
+/// newest first: drafts (`published: false`) or live games. Admin only.
+/// Response: `{ games: [{ id, title, source, createdAt, creatorName,
+/// creatorEmail, words }], hasMore }`.
+async fn admin_list_games(input: &Value, ctx: &Ctx) -> Result<Value, String> {
+    ctx.auth
+        .require_capability(Capability::AdminAccess)
+        .map_err(|e| format!("{e:?}"))?;
+    let published = input["published"].as_bool().unwrap_or(false);
+    let offset = input["offset"].as_i64().unwrap_or(0).max(0);
+    let rows = sqlx::query(
+        r#"SELECT g.id, g.title, g.source::text AS source,
+                  to_char(g."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
+                  u.name AS creator_name, u.email AS creator_email,
+                  (SELECT COUNT(*) FROM "Question" q WHERE q."gameId" = g.id) AS words
+           FROM "Game" g
+           LEFT JOIN "User" u ON u.id = g."createdById"
+           WHERE g.published = $1
+           ORDER BY g."createdAt" DESC, g.id
+           LIMIT $2 OFFSET $3"#,
+    )
+    .bind(published)
+    .bind(ADMIN_GAMES_PAGE + 1)
+    .bind(offset)
+    .fetch_all(&ctx.pool)
+    .await
+    .map_err(|e| sanitised_db_error("list games for review", &e))?;
+    let has_more = rows.len() as i64 > ADMIN_GAMES_PAGE;
+    let games: Vec<Value> = rows
+        .iter()
+        .take(ADMIN_GAMES_PAGE as usize)
+        .map(|r| {
+            json!({
+                "id": r.get::<String, _>("id"),
+                "title": r.get::<String, _>("title"),
+                "source": r.get::<Option<String>, _>("source"),
+                "createdAt": r.get::<Option<String>, _>("created_at"),
+                "creatorName": r.get::<Option<String>, _>("creator_name"),
+                "creatorEmail": r.get::<Option<String>, _>("creator_email"),
+                "words": r.get::<i64, _>("words"),
+            })
+        })
+        .collect();
+    Ok(json!({ "games": games, "hasMore": has_more }))
+}
+
+/// admin.setGamePublished `{ gameId, published }` — approve a draft or take a
+/// live game down. Admin only; any game. Response: `{ id, published }`.
+async fn admin_set_game_published(input: &Value, ctx: &Ctx) -> Result<Value, String> {
+    let admin = ctx
+        .auth
+        .require_capability(Capability::AdminAccess)
+        .map_err(|e| format!("{e:?}"))?
+        .clone();
+    let game_id = input["gameId"].as_str().ok_or("missing gameId")?;
+    let published = input["published"].as_bool().ok_or("missing published")?;
+    let updated =
+        sqlx::query(r#"UPDATE "Game" SET published = $2, "updatedAt" = now() WHERE id = $1"#)
+            .bind(game_id)
+            .bind(published)
+            .execute(&ctx.pool)
+            .await
+            .map_err(|e| sanitised_db_error("change the game's visibility", &e))?
+            .rows_affected();
+    if updated == 0 {
+        return Err("Game was not found.".to_string());
+    }
+    tracing::info!(
+        target: "audit",
+        game_id,
+        published,
+        admin = admin.id.as_str(),
+        "admin changed game visibility"
+    );
+    Ok(json!({ "id": game_id, "published": published }))
 }

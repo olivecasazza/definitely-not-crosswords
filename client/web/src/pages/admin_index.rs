@@ -204,6 +204,7 @@ enum AdminPanel {
     AddUser,
     Discounts,
     Create,
+    Drafts,
 }
 
 impl PanelKind for AdminPanel {
@@ -217,6 +218,7 @@ impl PanelKind for AdminPanel {
             AdminPanel::AddUser => "Add User",
             AdminPanel::Discounts => "Discounts",
             AdminPanel::Create => "Create",
+            AdminPanel::Drafts => "Drafts",
         }
     }
 }
@@ -226,6 +228,7 @@ const ADMIN_RESTORE_SHORTCUTS: &[(&str, AdminPanel)] = &[
     ("2", AdminPanel::Parameters),
     ("3", AdminPanel::Users),
     ("4", AdminPanel::Discounts),
+    ("5", AdminPanel::Drafts),
 ];
 
 fn default_layout() -> Vec<PanelWin<AdminPanel>> {
@@ -257,6 +260,9 @@ fn default_layout() -> Vec<PanelWin<AdminPanel>> {
     let mut create = b
         .at(AdminPanel::Create, 16.0, 16.0, 560.0, 880.0)
         .with_tile(1, 1);
+    let drafts = b
+        .at(AdminPanel::Drafts, 592.0, 16.0, 1312.0, 880.0)
+        .with_tile(3, 1);
 
     // Open on first load: the read/monitor surfaces.
     // Minimized → dock chips: the write surfaces.
@@ -265,7 +271,7 @@ fn default_layout() -> Vec<PanelWin<AdminPanel>> {
     create.state = WinState::Minimized;
 
     vec![
-        overview, params, run, jobs, users, add_user, discounts, create,
+        overview, params, run, jobs, users, add_user, discounts, create, drafts,
     ]
 }
 
@@ -1783,6 +1789,7 @@ pub fn AdminIndex() -> Element {
                 }
             },
 
+            AdminPanel::Drafts => rsx! { crate::components::admin_drafts::AdminDrafts {} },
             AdminPanel::Discounts => rsx! {
                 div { class: "col admin-col-fill-hidden",
                     if !discount_message.read().is_empty() {
@@ -2206,4 +2213,10 @@ pub const ADMIN_CSS: &str = r#"
 .admin-bordered { border: 1px solid var(--border-app); }
 .admin-pad-row { display: flex; gap: .75rem; padding: 1rem; }
 .admin-ml { margin-left: .5rem; }
+.admin-drafts { gap: .75rem; padding: 1rem; overflow-y: auto; }
+.admin-drafts-filter, .admin-drafts-actions { gap: .5rem; }
+.admin-drafts-preview { gap: .75rem; }
+.admin-drafts-grid { display: grid; gap: 1px; background: var(--border-app); border: 1px solid var(--border-app); width: max-content; max-width: 100%; overflow-x: auto; }
+.admin-drafts-cell { width: 1.6rem; height: 1.6rem; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: var(--fs-xs); font-weight: 700; background: var(--bg-cell-letter); }
+.admin-drafts-block { background: var(--bg-cell-empty); }
 "#;

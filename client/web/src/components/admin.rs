@@ -100,28 +100,6 @@ pub fn role_accent(role: &str) -> &'static str {
     }
 }
 
-/// Shared table header row: monospace uppercase column labels.
-pub fn table_head(cols: Vec<&'static str>) -> Element {
-    rsx! {
-        thead {
-            tr { style: "font-size: var(--fs-xs);text-transform:uppercase;font-family:monospace",
-                for col in cols {
-                    th { class: "muted", style: "padding:0.75rem 1rem;border-bottom:1px solid var(--border-app)", {col} }
-                }
-            }
-        }
-    }
-}
-
-/// Shared full-width status row for loading/empty table states.
-pub fn table_status_row(colspan: &'static str, text: String) -> Element {
-    rsx! {
-        tr {
-            td { class: "muted", style: "padding:1.5rem 1rem;text-align:center", colspan, {text} }
-        }
-    }
-}
-
 /// Mobile read-only banner shared by the admin write surfaces.
 pub fn mobile_banner() -> Element {
     rsx! {

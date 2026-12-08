@@ -1,4 +1,7 @@
+use crate::components::ui;
 use dioxus::prelude::*;
+use panel_kit::badge::BadgeTone;
+use panel_kit::widgets::button::Button;
 use serde::Deserialize;
 use serde_json::json;
 use wasm_bindgen_futures::spawn_local;
@@ -35,15 +38,6 @@ const CSS: &str = r#"
 }
 .pro-upgrade .plan-name.is-pro {
   color: var(--pastel-green);
-}
-.pro-upgrade .pro-chip {
-  display: inline-block;
-  padding: .125rem .5rem;
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  text-transform: uppercase;
-  background: var(--color-success);
-  color: var(--contrast-ink);
 }
 .pro-upgrade .upgrade-btn {
   width: 100%;
@@ -193,7 +187,7 @@ pub fn ProUpgrade() -> Element {
                     }
                 }
                 if is_pro {
-                    span { class: "pro-chip", "active" }
+                    {ui::tag("active", BadgeTone::Ok)}
                 } else {
                     div { class: "col", style: "gap: .125rem; text-align: right; align-items: flex-end;",
                         span { class: "plan-label", "Generations" }
@@ -208,11 +202,11 @@ pub fn ProUpgrade() -> Element {
             // Upsell section — only when not Pro and checkout is possible
             if !is_pro && pro_checkout {
                 // Upgrade button
-                button {
+                Button {
                     r#type: "button",
-                    class: "upgrade-btn",
+                    class: "pk-btn upgrade-btn",
                     disabled: *upgrading.read(),
-                    onclick: upgrade,
+                    on_press: upgrade,
                     if *upgrading.read() {
                         span { class: "spin-ring" }
                         "Opening checkout\u{2026}"

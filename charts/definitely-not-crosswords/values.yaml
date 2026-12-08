@@ -200,7 +200,9 @@ gameSeed:
   enabled: false
   schedule: "0 6 * * 1"   # weekly, Monday 06:00 UTC
   count: 5
-  topics: "animals,science,music,history,food,sports,geography,movies,space,nature"
+  # Comma-separated topics. Empty: the server's curated theme list, skipping
+  # themes already used (see seed_games). Set only to pin specific topics.
+  topics: ""
 
 # Kueue integration — applies ONLY to the gameSeed batch CronJob; the web
 # Deployment is never queue-managed. When queueName is set, seed Jobs are

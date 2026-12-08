@@ -6,8 +6,11 @@
 //! (it's called once per panel, which would scramble hook order), so filtering,
 //! sorting, and searching all happen in the page component before rows arrive.
 
+use crate::components::ui;
 use crossword_core::fmt::plural;
 use dioxus::prelude::*;
+use panel_kit::badge::BadgeTone;
+use panel_kit::widgets::button::Button;
 
 /// Play-state of a game row. Drives the status square, the action label, and
 /// (in the page) which route a click lands on.
@@ -94,7 +97,7 @@ pub fn error_status(msg: &str, on_retry: impl FnMut(Event<MouseData>) + 'static)
     rsx! {
         div { class: "game-status error",
             div { "{msg}" }
-            button { class: "app-btn", style: "margin-top: .75rem;", onclick: on_retry, "Retry" }
+            Button {  style: "margin-top: .75rem;", on_press: on_retry, "Retry" }
         }
     }
 }
@@ -179,7 +182,7 @@ pub fn game_list(
                                         span { {plural(row.clues, "clue")} }
                                     }
                                     if let Some((w, h)) = row.size {
-                                        span { class: "game-row-chip", "{w}×{h}" }
+                                        {ui::tag(&format!("{w}×{h}"), BadgeTone::Neutral)}
                                     }
                                     if let Some(when) = &row.when {
                                         span { "{when}" }
@@ -224,7 +227,6 @@ pub const GAME_LIST_CSS: &str = "
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .game-row-meta { display: flex; align-items: center; gap: .5rem;
   font-family: var(--mono, monospace); font-size: var(--fs-2xs); color: var(--text-secondary); }
-.game-row-chip { border: 1px solid var(--border-app); padding: .06rem .3rem; font-weight: 700; }
 
 .game-row-side { flex-shrink: 0; display: flex; align-items: center; gap: .625rem; }
 .game-row-score { font-family: var(--mono, monospace); font-size: var(--fs-xs); font-weight: 700;

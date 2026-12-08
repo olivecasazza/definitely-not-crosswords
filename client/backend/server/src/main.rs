@@ -309,6 +309,12 @@ async fn reap_stale_jobs(pool: &PgPool) {
 /// generation is logged and skipped, never aborting the whole run. Called from
 /// `main()` when `SEED_GAMES_COUNT` is set; the process exits afterwards.
 async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
+    // Database time, so "created in this run" does not depend on clock skew
+    // between this pod and Postgres; `timestamp` like the "createdAt" column,
+    // carried as text (sqlx is built without chrono support).
+    let run_started: String = sqlx::query_scalar("SELECT now()::timestamp::text")
+        .fetch_one(&pool)
+        .await?;
     // Ensure the Platform system user exists (id is a text PK). It must be role
     // ADMIN so the generator's quota check is bypassed, and must exist before any
     // generation so the Game.createdById FK is satisfiable.
@@ -507,12 +513,17 @@ async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
     )
     .await;
 
-    // Publish exactly the platform's freshly-generated (still unpublished) games.
-    // rows_affected is the end-to-end signal that seeding actually produced games.
+    // Publish only the games this run generated. Older unpublished platform
+    // games were taken down on purpose (duplicates, an admin's Unpublish) and
+    // must stay down; publishing every unpublished platform game re-published
+    // them each week. rows_affected is the end-to-end signal that seeding
+    // actually produced games.
     let published = sqlx::query(
         r#"UPDATE "Game" SET published = true, "updatedAt" = now()
-           WHERE "createdById" = 'platform-system' AND published = false"#,
+           WHERE "createdById" = 'platform-system' AND published = false
+             AND "createdAt" >= $1::timestamp"#,
     )
+    .bind(run_started)
     .execute(&pool)
     .await?
     .rows_affected();

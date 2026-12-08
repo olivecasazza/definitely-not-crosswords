@@ -1120,10 +1120,14 @@ pub async fn rest_get_grid(ctx: &Ctx, id: &str) -> Result<Value, (String, i32)> 
     };
 
     // Published games are readable (they are the public puzzle surface); a
-    // private game is readable only by the account that created it.
+    // private game is readable only by the account that created it, and by
+    // admins reviewing drafts.
     let published: bool = row.try_get("published").unwrap_or(false);
     let created_by: Option<String> = row.try_get("createdById").ok().flatten();
-    if !published && created_by.as_deref() != Some(user.id.as_str()) {
+    if !published
+        && created_by.as_deref() != Some(user.id.as_str())
+        && !user.role.has(Capability::AdminAccess)
+    {
         return Err(("Forbidden.".to_string(), 403));
     }
 

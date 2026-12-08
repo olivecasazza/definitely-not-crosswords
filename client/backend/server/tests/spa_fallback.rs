@@ -218,11 +218,12 @@ async fn a_path_that_names_a_file_is_a_real_404() {
     }
 }
 
-/// A missing bundle file is a missing bundle file: 404, and never advertised as
-/// immutable — the poisoning guard from DEF-140/145/152, now reachable through
-/// the fallback as well as through ServeDir.
+/// A missing bundle file is a missing bundle file: 404, and never stored — not
+/// as immutable (the DEF-140/145/152 poisoning) and not for the edge's default
+/// 404 TTL either, which is what a header-less 404 gets. This is the deploy
+/// race: the new shell names a content-hash an old pod does not have.
 #[tokio::test]
-async fn a_missing_bundle_file_is_404_and_never_immutable() {
+async fn a_missing_bundle_file_is_404_and_never_stored() {
     let dist = web_dist();
     let res = fetch(
         "production",
@@ -232,9 +233,7 @@ async fn a_missing_bundle_file_is_404_and_never_immutable() {
     )
     .await;
     assert_eq!(res.status, StatusCode::NOT_FOUND);
-    let cc = res.cache_control.as_deref().unwrap_or_default();
-    assert!(!cc.contains("immutable"), "{cc:?}");
-    assert!(!cc.contains("31536000"), "{cc:?}");
+    assert_eq!(res.cache_control.as_deref(), Some("no-store"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

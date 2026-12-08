@@ -355,7 +355,7 @@ fn jobs_table(jobs: Vec<JobRow>, loading: bool, any_loaded: bool) -> Element {
     let empty = if loading && !any_loaded {
         "Loading generation jobs…"
     } else if any_loaded {
-        "No jobs match the current filters."
+        "No jobs match the filter."
     } else {
         "No generation jobs found."
     };
@@ -367,7 +367,8 @@ fn jobs_table(jobs: Vec<JobRow>, loading: bool, any_loaded: bool) -> Element {
             data,
             cell: cell,
             defaults: TableDefaults::default(),
-            toolbar: vec![Control::Filters, Control::Columns, Control::Export, Control::Tally],
+            toolbar: vec![Control::Quick, Control::Filters, Control::Columns, Control::Export, Control::Tally],
+            placeholder: "filter jobs",
             empty: rsx! { span { class: "muted", "{empty}" } },
         }
     }
@@ -394,12 +395,6 @@ pub fn AdminIndex() -> Element {
     let mut new_name = use_signal(String::new);
     let mut new_role = use_signal(|| "ADMIN".to_string());
 
-    // users search + filters (client-side, over the fetched list)
-    let mut search = use_signal(String::new);
-    let mut filter_role = use_signal(|| None::<&'static str>);
-    let mut filter_verified = use_signal(|| None::<bool>);
-    let mut filter_vip_only = use_signal(|| false);
-
     // detail drawer — holds the selected user's id; the row itself is looked
     // up live from `users_res` so refreshes keep the drawer in sync.
     let mut selected_id = use_signal(|| None::<String>);
@@ -416,8 +411,6 @@ pub fn AdminIndex() -> Element {
     let jobs_loading = use_signal(|| false);
     let jobs_error = use_signal(String::new);
     let mut jobs_take = use_signal(|| 25i64);
-    let mut job_search = use_signal(String::new);
-    let mut status_filter = use_signal(String::new);
 
     let mut gen_log = use_signal(Vec::<Value>::new);
     let mut gen_progress = use_signal(|| None::<Progress>);
@@ -1036,16 +1029,16 @@ pub fn AdminIndex() -> Element {
                             }
                             input {
                                 id: "topic",
-                                class: "app-input admin-input-full",
+                                class: "pk-input admin-input-full",
                                 r#type: "text",
                                 value: "{form.read().topic}",
                                 oninput: move |e| form.write().topic = e.value(),
                             }
                         }
-                        button {
-                            class: "app-btn app-btn-active",
+                        Button {
+                            class: "pk-btn primary",
                             disabled: is_running,
-                            onclick: move |_| {
+                            on_press: move |_| {
                                 // drop previous subscription
                                 sub_handle.set(None);
                                 gen_log.set(vec![]);
@@ -1126,9 +1119,9 @@ pub fn AdminIndex() -> Element {
                             ("Daily 15×15", 15, 15, 3, 12),
                             ("Sunday 21×21", 21, 21, 3, 12),
                         ] {
-                            button {
-                                class: "app-btn admin-tag",
-                                onclick: move |_| {
+                            Button {
+                                class: "pk-btn admin-tag",
+                                on_press: move |_| {
                                     let mut f = form.write();
                                     f.width = w;
                                     f.height = h;
@@ -1154,7 +1147,7 @@ pub fn AdminIndex() -> Element {
                             label { class: "col muted admin-label",
                                 {label}
                                 input {
-                                    class: "app-input",
+                                    class: "pk-input",
                                     r#type: "number",
                                     min: "{min_val}",
                                     max: "{max_val}",
@@ -1262,10 +1255,10 @@ pub fn AdminIndex() -> Element {
                                     div { class: "row admin-gap",
                                         // Publish is desktop-only; mobile stays read-only.
                                         if !mobile_ro && !*gen_game_published.read() {
-                                            button {
-                                                class: "app-btn app-btn-active admin-bold",
+                                            Button {
+                                                class: "pk-btn primary admin-bold",
                                                 disabled: *publishing.read(),
-                                                onclick: {
+                                                on_press: {
                                                     let gid = gid.clone();
                                                     move |_| {
                                                         let game_id = gid.clone();
@@ -1286,9 +1279,9 @@ pub fn AdminIndex() -> Element {
                                                 if *publishing.read() { "Publishing…" } else { "Publish" }
                                             }
                                         }
-                                        button {
-                                            class: "app-btn",
-                                            onclick: {
+                                        Button {
+
+                                            on_press: {
                                                 let gid = gid.clone();
                                                 move |_| {
                                                     // Copy the game URL via the JS clipboard API (no extra Rust deps).
@@ -1306,9 +1299,9 @@ pub fn AdminIndex() -> Element {
                                             },
                                             "Copy game link"
                                         }
-                                        button {
-                                            class: "app-btn",
-                                            onclick: move |_| { nav.push(Route::Games {}); },
+                                        Button {
+
+                                            on_press: move |_| { nav.push(Route::Games {}); },
                                             "View Games"
                                         }
                                     }
@@ -1320,18 +1313,9 @@ pub fn AdminIndex() -> Element {
             }
 
             AdminPanel::Jobs => {
-                let search = job_search.read().to_lowercase();
-                let filter = status_filter.read().clone();
-                let filtered: Vec<JobRow> = jobs
-                    .read()
-                    .iter()
-                    .filter(|j| {
-                        (search.is_empty() || j.topic.to_lowercase().contains(&search))
-                            && (filter.is_empty() || j.status == filter)
-                    })
-                    .cloned()
-                    .collect();
-                let shown = filtered.len();
+                // Search and status filtering are the table's own (quick filter,
+                // status checklist), over the fetched page.
+                let all_jobs: Vec<JobRow> = jobs.read().clone();
                 let any_loaded = !jobs.read().is_empty();
                 // Server returned a full page — there may be more to fetch.
                 let can_load_more = jobs.read().len() as i64 >= *jobs_take.read();
@@ -1341,10 +1325,10 @@ pub fn AdminIndex() -> Element {
                             h2 { class: "admin-section-title",
                                 "GENERATION JOBS"
                             }
-                            button {
-                                class: "app-btn admin-section-title",
+                            Button {
+                                class: "pk-btn admin-section-title",
                                 disabled: *jobs_loading.read(),
-                                onclick: move |_| do_load_jobs(jobs, jobs_loading, jobs_error, *jobs_take.peek()),
+                                on_press: move |_| do_load_jobs(jobs, jobs_loading, jobs_error, *jobs_take.peek()),
                                 if *jobs_loading.read() { "Refreshing" } else { "Refresh" }
                             }
                         }
@@ -1354,45 +1338,14 @@ pub fn AdminIndex() -> Element {
                                 {jobs_error.read().clone()}
                             }
                         }
-
-                        // search + status filters (client-side, over the fetched page)
-                        div { class: "row admin-cell-row",
-                            input {
-                                class: "app-input admin-grow",
-                                r#type: "text",
-                                placeholder: "Search topics…",
-                                value: "{job_search}",
-                                oninput: move |e| job_search.set(e.value()),
-                            }
-                            span {
-                                class: "muted admin-tag-box",
-                                {format!("{shown} shown")}
-                            }
-                            div { class: "section-tabs", role: "group", aria_label: "Filter jobs by status",
-                                for (chip_label, chip_val) in [
-                                    ("All", ""),
-                                    ("Succeeded", "SUCCEEDED"),
-                                    ("Failed", "FAILED"),
-                                    ("Running", "RUNNING"),
-                                ] {
-                                    button {
-                                        class: if *status_filter.read() == chip_val { "section-tab section-tab-active" } else { "section-tab" },
-                                        aria_pressed: *status_filter.read() == chip_val,
-                                        onclick: move |_| status_filter.set(chip_val.to_string()),
-                                        {chip_label}
-                                    }
-                                }
-                            }
-                        }
-
-                        {jobs_table(filtered.clone(), *jobs_loading.read(), any_loaded)}
+                        {jobs_table(all_jobs.clone(), *jobs_loading.read(), any_loaded)}
 
                         if can_load_more {
                             div { class: "admin-cell-t",
-                                button {
-                                    class: "app-btn admin-input-full admin-upper",
+                                Button {
+                                    class: "pk-btn admin-input-full admin-upper",
                                     disabled: *jobs_loading.read(),
-                                    onclick: move |_| {
+                                    on_press: move |_| {
                                         let cur = *jobs_take.peek();
                                         jobs_take.set(cur + 25);
                                     },
@@ -1426,7 +1379,7 @@ pub fn AdminIndex() -> Element {
                         label { class: "col muted admin-label",
                             "Email"
                             input {
-                                class: "app-input",
+                                class: "pk-input",
                                 r#type: "email",
                                 required: true,
                                 value: "{new_email}",
@@ -1436,7 +1389,7 @@ pub fn AdminIndex() -> Element {
                         label { class: "col muted admin-label",
                             "Name"
                             input {
-                                class: "app-input",
+                                class: "pk-input",
                                 r#type: "text",
                                 value: "{new_name}",
                                 oninput: move |e| new_name.set(e.value()),
@@ -1445,7 +1398,7 @@ pub fn AdminIndex() -> Element {
                         label { class: "col muted admin-label",
                             "Role"
                             select {
-                                class: "app-input pk-select",
+                                class: "pk-select",
                                 value: "{new_role}",
                                 oninput: move |e| new_role.set(e.value()),
                                 for opt in role_options.read().iter() {
@@ -1453,8 +1406,9 @@ pub fn AdminIndex() -> Element {
                                 }
                             }
                         }
-                        button {
-                            class: "app-btn app-btn-active",
+                        Button {
+                            on_press: move |_| {},
+                            class: "pk-btn primary",
                             r#type: "submit",
                             disabled: *saving.read(),
                             if *saving.read() { "Saving…" } else { "Add User" }
@@ -1476,7 +1430,6 @@ pub fn AdminIndex() -> Element {
             },
 
             AdminPanel::Users => {
-                // client-side search + filters over the fetched list
                 let users_read = users_res.read();
                 let loading = users_read.is_none();
                 let fetch_err = match &*users_read {
@@ -1487,85 +1440,16 @@ pub fn AdminIndex() -> Element {
                     Some(Ok(list)) => list.clone(),
                     _ => Vec::new(),
                 };
-                let q = search.read().trim().to_lowercase();
-                let role_f = *filter_role.read();
-                let verified_f = *filter_verified.read();
-                let vip_only = *filter_vip_only.read();
+                // Search and the role / verification / VIP filters are the
+                // table's own (quick filter, column checklists).
                 let total = all.len();
-                let filtered: Vec<AdminUser> = all
-                    .iter()
-                    .filter(|u| {
-                        let text_match = q.is_empty()
-                            || [&u.name, &u.email, &u.username].iter().any(|f| {
-                                f.as_deref()
-                                    .map(|s| s.to_lowercase().contains(&q))
-                                    .unwrap_or(false)
-                            });
-                        let role_match = role_f.map(|r| u.role == r).unwrap_or(true);
-                        let verified_match = verified_f
-                            .map(|v| u.email_verified.is_some() == v)
-                            .unwrap_or(true);
-                        let vip_match = !vip_only || u.vip_pass;
-                        text_match && role_match && verified_match && vip_match
-                    })
-                    .cloned()
-                    .collect();
-                let shown = filtered.len();
+                let filtered: Vec<AdminUser> = all;
 
                 rsx! {
                     div { class: "col admin-col-fill",
                         if let Some(e) = fetch_err {
                             div { class: "app-card error admin-panel-tight",
                                 {e}
-                            }
-                        }
-                        // ── search + result count ──────────────────────────────
-                        div { class: "row admin-row",
-                            input {
-                                class: "app-input admin-grow-lg",
-                                r#type: "search",
-                                placeholder: "Search name, email, username…",
-                                aria_label: "Search users",
-                                value: "{search}",
-                                oninput: move |e| search.set(e.value()),
-                            }
-                            span {
-                                aria_live: "polite",
-                                class: "admin-tag-box",
-                                "{shown} / {total} users"
-                            }
-                        }
-                        // ── filter chips ───────────────────────────────────────
-                        div { class: "row admin-row",
-                            div { class: "section-tabs", role: "group", aria_label: "Filter by role",
-                                for (label, val) in [("All", None), ("Admin", Some("ADMIN")), ("User", Some("USER"))] {
-                                    button {
-                                        class: if role_f == val { "section-tab section-tab-active" } else { "section-tab" },
-                                        aria_pressed: role_f == val,
-                                        onclick: move |_| filter_role.set(val),
-                                        {label}
-                                    }
-                                }
-                            }
-                            div { class: "section-tabs", role: "group", aria_label: "Filter by verification",
-                                for (label, val) in [("All", None), ("Verified", Some(true)), ("Pending", Some(false))] {
-                                    button {
-                                        class: if verified_f == val { "section-tab section-tab-active" } else { "section-tab" },
-                                        aria_pressed: verified_f == val,
-                                        onclick: move |_| filter_verified.set(val),
-                                        {label}
-                                    }
-                                }
-                            }
-                            div { class: "section-tabs", role: "group", aria_label: "Filter by VIP",
-                                for (label, val) in [("All", false), ("VIP", true)] {
-                                    button {
-                                        class: if vip_only == val { "section-tab section-tab-active" } else { "section-tab" },
-                                        aria_pressed: vip_only == val,
-                                        onclick: move |_| filter_vip_only.set(val),
-                                        {label}
-                                    }
-                                }
                             }
                         }
                         // ── users table ────────────────────────────────────────
@@ -1593,9 +1477,14 @@ pub fn AdminIndex() -> Element {
                             let caps: Vec<Vec<String>> = rows.iter().map(|u| capabilities_for_role(&u.role)).collect();
                             let caps_text: Vec<String> = caps.iter().map(|c| c.join(" ")).collect();
                             let mut builder = TableData::builder(&columns);
+                            // The user column's value carries the email too, so the
+                            // quick filter finds an account by either.
+                            let user_text: Vec<String> = rows.iter().enumerate().map(|(i, u)| {
+                                format!("{} {}", names[i], u.email.as_deref().unwrap_or(""))
+                            }).collect();
                             for (i, u) in rows.iter().enumerate() {
                                 builder.row(&u.id, [
-                                    Cell::Text(&names[i]),
+                                    Cell::Text(&user_text[i]),
                                     u.username.as_deref().map_or(Cell::Missing, Cell::Text),
                                     Cell::Text(if u.email_verified.is_some() { "verified" } else { "pending" }),
                                     Cell::Text(&joined[i]),
@@ -1625,7 +1514,7 @@ pub fn AdminIndex() -> Element {
                                                 onclick: move |e| e.stop_propagation(),
                                                 onkeydown: move |e| e.stop_propagation(),
                                                 select {
-                                                    class: "app-input pk-select",
+                                                    class: "pk-select",
                                                     aria_label: "Role for {names[row]}",
                                                     disabled: is_saving,
                                                     value: "{role}",
@@ -1673,7 +1562,7 @@ pub fn AdminIndex() -> Element {
                             } else if total == 0 {
                                 "No users found."
                             } else {
-                                "No users match the current filters."
+                                "No users match the filter."
                             };
                             rsx! {
                                 DataTable {
@@ -1683,7 +1572,8 @@ pub fn AdminIndex() -> Element {
                                     data,
                                     cell: cell,
                                     defaults: TableDefaults::default(),
-                                    toolbar: vec![Control::Filters, Control::Columns, Control::Export, Control::Tally],
+                                    toolbar: vec![Control::Quick, Control::Filters, Control::Columns, Control::Export, Control::Tally],
+                                    placeholder: "filter by name, email, username",
                                     on_row: move |id: String| open_drawer(id),
                                     empty: rsx! { span { class: "muted", "{empty}" } },
                                 }
@@ -1706,7 +1596,7 @@ pub fn AdminIndex() -> Element {
                     label { class: "col muted admin-label",
                         "Code"
                         input {
-                            class: "app-input admin-upper",
+                            class: "pk-input admin-upper",
                             r#type: "text",
                             placeholder: "LAUNCH50",
                             minlength: "3",
@@ -1719,7 +1609,7 @@ pub fn AdminIndex() -> Element {
                     label { class: "col muted admin-label",
                         "Name"
                         input {
-                            class: "app-input",
+                            class: "pk-input",
                             r#type: "text",
                             placeholder: "Launch promo",
                             minlength: "2",
@@ -1732,7 +1622,7 @@ pub fn AdminIndex() -> Element {
                     label { class: "col muted admin-label",
                         "Amount type"
                         select {
-                            class: "app-input pk-select",
+                            class: "pk-select",
                             value: "{f_amount_type}",
                             oninput: move |e| f_amount_type.set(e.value()),
                             option { value: "PERCENT", "Percent" }
@@ -1743,7 +1633,7 @@ pub fn AdminIndex() -> Element {
                         "Amount"
                         div { class: "row admin-inline-tight",
                             input {
-                                class: "app-input admin-grow-min0",
+                                class: "pk-input admin-grow-min0",
                                 r#type: "number",
                                 min: "1",
                                 step: "1",
@@ -1772,7 +1662,7 @@ pub fn AdminIndex() -> Element {
                     label { class: "col muted admin-label",
                         "Duration"
                         select {
-                            class: "app-input pk-select",
+                            class: "pk-select",
                             value: "{f_duration}",
                             oninput: move |e| f_duration.set(e.value()),
                             option { value: "ONCE", "Once (first payment only)" }
@@ -1784,7 +1674,7 @@ pub fn AdminIndex() -> Element {
                         label { class: "col muted admin-label",
                             "Duration in months"
                             input {
-                                class: "app-input",
+                                class: "pk-input",
                                 r#type: "number",
                                 min: "1",
                                 step: "1",
@@ -1797,7 +1687,7 @@ pub fn AdminIndex() -> Element {
                     label { class: "col muted admin-label",
                         "Max redemptions"
                         input {
-                            class: "app-input",
+                            class: "pk-input",
                             r#type: "number",
                             min: "1",
                             step: "1",
@@ -1809,7 +1699,7 @@ pub fn AdminIndex() -> Element {
                     label { class: "col muted admin-label",
                         "Expires at"
                         input {
-                            class: "app-input",
+                            class: "pk-input",
                             r#type: "date",
                             value: "{f_expires_at}",
                             oninput: move |e| f_expires_at.set(e.value()),
@@ -1830,8 +1720,9 @@ pub fn AdminIndex() -> Element {
                         }
                     }
                     div { class: "admin-flex-end",
-                        button {
-                            class: "app-btn app-btn-active",
+                        Button {
+                            on_press: move |_| {},
+                            class: "pk-btn primary",
                             r#type: "submit",
                             disabled: *discount_saving.read(),
                             if *discount_saving.read() { "Saving…" } else { "Create code" }
@@ -1926,8 +1817,7 @@ pub fn AdminIndex() -> Element {
                                     rsx! {
                                         span { class: "row admin-gap",
                                             Button {
-                                                compact: true,
-                                                disabled: is_busy,
+                                                                                                disabled: is_busy,
                                                 on_press: move |_| {
                                                     let id = id.clone();
                                                     let code = code.clone();
@@ -1953,8 +1843,7 @@ pub fn AdminIndex() -> Element {
                                                 if is_active { "Deactivate" } else { "Activate" }
                                             }
                                             Button {
-                                                compact: true,
-                                                class: "error",
+                                                                                                class: "pk-btn error",
                                                 disabled: is_busy,
                                                 on_press: move |_| pending_delete.set(Some(d_for_delete.clone())),
                                                 "Delete"
@@ -2059,7 +1948,7 @@ pub fn AdminIndex() -> Element {
                                 label { class: "col muted admin-label",
                                     "Role"
                                     select {
-                                        class: "app-input pk-select",
+                                        class: "pk-select",
                                         disabled: role_saving,
                                         value: "{user_role}",
                                         oninput: move |e| set_role(uid_role.clone(), e.value()),
@@ -2090,7 +1979,7 @@ pub fn AdminIndex() -> Element {
                                     label { class: "col muted admin-label",
                                         "New password"
                                         input {
-                                            class: "app-input",
+                                            class: "pk-input",
                                             r#type: "password",
                                             autocomplete: "new-password",
                                             value: "{pw}",
@@ -2100,7 +1989,7 @@ pub fn AdminIndex() -> Element {
                                     label { class: "col muted admin-label",
                                         "Confirm password"
                                         input {
-                                            class: "app-input",
+                                            class: "pk-input",
                                             r#type: "password",
                                             autocomplete: "new-password",
                                             value: "{pw_confirm}",
@@ -2112,8 +2001,9 @@ pub fn AdminIndex() -> Element {
                                             {pw_error.read().clone()}
                                         }
                                     }
-                                    button {
-                                        class: "app-btn app-btn-active",
+                                    Button {
+                                        on_press: move |_| {},
+                                        class: "pk-btn primary",
                                         r#type: "submit",
                                         disabled: *saving_pw.read(),
                                         if *saving_pw.read() { "Saving…" } else { "Set password" }
@@ -2168,7 +2058,7 @@ pub fn AdminIndex() -> Element {
 /// ── Admin atoms ────────────────────────────────────────────────────────────
 /// One idiom per role. This page carried 190 inline `style` attributes across
 /// 104 exception patterns for what the rest of the app expresses with atoms
-/// (`.app-btn` / `.app-input` / `.app-card` plus the classes below). The same
+/// (`.pk-btn` / `.pk-input` / `.app-card` plus the classes below). The same
 /// house world as everywhere else: square corners, hairline borders, mono
 /// uppercase micro-labels, tokens only.
 pub const ADMIN_CSS: &str = r#"

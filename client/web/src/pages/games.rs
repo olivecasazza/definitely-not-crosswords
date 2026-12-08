@@ -5,6 +5,8 @@
 
 use crossword_core::fmt::{plural, rel_time};
 use dioxus::prelude::*;
+use panel_kit::badge::BadgeTone;
+use panel_kit::widgets::button::Button;
 use panel_kit::{LayoutBuilder, PanelKind, PanelWin};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -13,7 +15,7 @@ use wasm_bindgen::JsCast;
 use crate::components::game_list::{
     error_status, game_list, progress_bar, progress_pct, status, GameRow, GameStatus, GAME_LIST_CSS,
 };
-use crate::components::ui::{SectionTabs, StatTile};
+use crate::components::ui::{self, SectionTabs, StatTile};
 use crate::net;
 use crate::store::{use_app_state, Severity};
 use crate::Route;
@@ -105,18 +107,18 @@ struct DailyGame {
 /// Daily CTA: an in-progress session wins (most actionable), then solved,
 /// then fresh. Solved routes to GameNew — we only know the parent gameId, and
 /// its brief shows the solved state.
-fn daily_cta(d: &DailyGame) -> (Option<&'static str>, &'static str, &'static str, Route) {
+fn daily_cta(d: &DailyGame) -> (Option<&'static str>, BadgeTone, &'static str, Route) {
     if let Some(ag) = &d.active_game_id {
         (
-            Some("IN PROGRESS"),
-            "border-color: var(--pastel-green); color: var(--pastel-green);",
+            Some("in progress"),
+            BadgeTone::Ok,
             "Continue →",
             Route::GamePlay { id: ag.clone() },
         )
     } else if d.already_completed {
         (
-            Some("SOLVED"),
-            "border-color: var(--pastel-yellow); color: var(--pastel-yellow);",
+            Some("solved"),
+            BadgeTone::Warn,
             "View →",
             Route::GameNew {
                 id: d.game_id.clone(),
@@ -125,7 +127,7 @@ fn daily_cta(d: &DailyGame) -> (Option<&'static str>, &'static str, &'static str
     } else {
         (
             None,
-            "",
+            BadgeTone::Neutral,
             "Play →",
             Route::GameNew {
                 id: d.game_id.clone(),
@@ -513,7 +515,7 @@ fn signed_out(kind: Panel) -> Element {
     rsx! {
         div { class: "game-status muted",
             div { "{msg}" }
-            Link { to: Route::Login {}, class: "app-btn", style: "margin-top: .75rem;", "Sign in" }
+            Link { to: Route::Login {}, class: "pk-btn", style: "margin-top: .75rem;", "Sign in" }
         }
     }
 }
@@ -530,15 +532,13 @@ fn guest_featured(daily: &Option<DailyGame>) -> Element {
             div { class: "games-featured",
                 div { class: "games-head",
                     span { class: "games-eyebrow", "TODAY'S PUZZLE" }
-                    span { class: "games-chip",
-                        "border-color: var(--pastel-green); color: var(--pastel-green);",
-                        "LIVE NOW" }
+                    {ui::tag("live now", BadgeTone::Ok)}
                 }
                 h2 { class: "games-featured-title", "{d.title}" }
                 if d.clues > 0 {
                     p { class: "games-featured-meta", {plural(d.clues, "clue")} }
                 }
-                Link { to: Route::GamePlay { id: ag.clone() }, class: "app-btn app-btn-active games-featured-cta", "Watch →" }
+                Link { to: Route::GamePlay { id: ag.clone() }, class: "pk-btn primary games-featured-cta", "Watch →" }
                 p { class: "games-featured-meta", "Watching is free. Sign in to solve it with the team." }
             }
         };
@@ -552,7 +552,7 @@ fn guest_featured(daily: &Option<DailyGame>) -> Element {
             if d.clues > 0 {
                 p { class: "games-featured-meta", {plural(d.clues, "clue")} }
             }
-            Link { to: Route::Login {}, class: "app-btn app-btn-active games-featured-cta", "Sign in to solve →" }
+            Link { to: Route::Login {}, class: "pk-btn primary games-featured-cta", "Sign in to solve →" }
         }
     }
 }
@@ -762,7 +762,7 @@ pub fn Games() -> Element {
                         div { class: "games-head",
                             span { class: "games-eyebrow", "CONTINUE PLAYING" }
                             if let Some(n) = count {
-                                span { class: "games-chip", "{n}" }
+                                {ui::tag(&n.to_string(), BadgeTone::Neutral)}
                             }
                             if count.unwrap_or(0) > 0 {
                                 button {
@@ -775,13 +775,13 @@ pub fn Games() -> Element {
                         div { class: "games-continue-cards", {cards} }
                         form { class: "games-join", onsubmit: join_submit,
                             input {
-                                class: "app-input",
+                                class: "pk-input",
                                 placeholder: "Paste an invite link…",
                                 aria_label: "Paste an invite link",
                                 value: join_text.read().clone(),
                                 oninput: move |e| join_text.set(e.value()),
                             }
-                            button { class: "app-btn", r#type: "submit", disabled: join_busy(), "Join" }
+                            Button { on_press: move |_| {},  r#type: "submit", disabled: join_busy(), "Join" }
                         }
                         if let Some(err) = join_err() {
                             p { class: "games-join-err", role: "alert", "{err}" }
@@ -795,20 +795,20 @@ pub fn Games() -> Element {
                 // error (or a server without the proc) `daily` stays None and
                 // the newest-unstarted "THIS WEEK'S PUZZLE" below is unchanged.
                 if let Some(d) = daily() {
-                    let (badge, badge_style, cta, dest) = daily_cta(&d);
+                    let (badge, badge_tone, cta, dest) = daily_cta(&d);
                     return rsx! {
                         div { class: "games-featured",
                             div { class: "games-head",
                                 span { class: "games-eyebrow", "TODAY'S PUZZLE" }
                                 if let Some(b) = badge {
-                                    span { class: "games-chip", style: "{badge_style}", "{b}" }
+                                    {ui::tag(b, badge_tone)}
                                 }
                             }
                             h2 { class: "games-featured-title", "{d.title}" }
                             if d.clues > 0 {
                                 p { class: "games-featured-meta", {plural(d.clues, "clue")} }
                             }
-                            Link { to: dest, class: "app-btn app-btn-active games-featured-cta", "{cta}" }
+                            Link { to: dest, class: "pk-btn primary games-featured-cta", "{cta}" }
                         }
                     };
                 }
@@ -824,36 +824,41 @@ pub fn Games() -> Element {
                     return status("muted", "You've started everything.", false);
                 };
                 let (active, completed) = played_match(items, &g.id);
-                let (badge, badge_style, cta, dest) = if let Some(a) = active {
+                let (badge, badge_tone, cta, dest) = if let Some(a) = active {
                     (
-                        Some("IN PROGRESS"),
-                        "border-color: var(--pastel-green); color: var(--pastel-green);",
+                        Some("in progress"),
+                        BadgeTone::Ok,
                         "Continue →",
                         Route::GamePlay { id: a.id.clone() },
                     )
                 } else if let Some(c) = completed {
                     (
-                        Some("SOLVED"),
-                        "border-color: var(--pastel-yellow); color: var(--pastel-yellow);",
+                        Some("solved"),
+                        BadgeTone::Warn,
                         "Review →",
                         Route::GameCompleted { id: c.id.clone() },
                     )
                 } else {
-                    (None, "", "Play →", Route::GameNew { id: g.id.clone() })
+                    (
+                        None,
+                        BadgeTone::Neutral,
+                        "Play →",
+                        Route::GameNew { id: g.id.clone() },
+                    )
                 };
                 rsx! {
                     div { class: "games-featured",
                         div { class: "games-head",
                             span { class: "games-eyebrow", "THIS WEEK'S PUZZLE" }
                             if let Some(b) = badge {
-                                span { class: "games-chip", style: "{badge_style}", "{b}" }
+                                {ui::tag(b, badge_tone)}
                             }
                         }
                         h2 { class: "games-featured-title", "{g.title}" }
                         if g.clues > 0 {
                             p { class: "games-featured-meta", {plural(g.clues, "clue")} }
                         }
-                        Link { to: dest, class: "app-btn app-btn-active games-featured-cta", "{cta}" }
+                        Link { to: dest, class: "pk-btn primary games-featured-cta", "{cta}" }
                     }
                 }
             }
@@ -889,7 +894,7 @@ pub fn Games() -> Element {
                                 on_select: move |i: usize| filter.set(Filter::TABS[i]),
                             }
                             select {
-                                class: "app-input pk-select games-sort",
+                                class: "pk-select games-sort",
                                 aria_label: "Sort games",
                                 value: "{sort().value()}",
                                 onchange: move |e| sort.set(Sort::from_value(&e.value())),
@@ -900,24 +905,24 @@ pub fn Games() -> Element {
                             }
                             div { class: "games-search",
                                 input {
-                                    class: "app-input",
+                                    class: "pk-input",
                                     r#type: "search",
                                     placeholder: "Search games…",
                                     aria_label: "Search games",
                                     value: search.read().clone(),
                                     oninput: move |e| search.set(e.value()),
                                 }
-                                span { class: "games-chip", "{count}" }
+                                {ui::tag(&count.to_string(), BadgeTone::Neutral)}
                             }
                         }
                         if rows.is_empty() {
                             if !q_raw.is_empty() {
                                 div { class: "game-status muted",
                                     div { "No games match \"{q_raw}\"." }
-                                    button {
-                                        class: "app-btn",
+                                    Button {
+
                                         style: "margin-top: .75rem;",
-                                        onclick: move |_| search.set(String::new()),
+                                        on_press: move |_| search.set(String::new()),
                                         "Clear"
                                     }
                                 }
@@ -980,9 +985,6 @@ const GAMES_CSS: &str = "
 .games-head { display: flex; align-items: center; gap: .5rem; padding: .75rem 1rem .5rem; }
 .games-eyebrow { font-family: var(--mono, monospace); font-size: var(--fs-2xs); font-weight: 700;
   letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
-.games-chip { font-family: var(--mono, monospace); font-size: var(--fs-2xs); font-weight: 700;
-  color: var(--text-secondary); border: 1px solid var(--border-app); padding: .125rem .375rem;
-  flex-shrink: 0; }
 .games-link { margin-left: auto; background: none; border: none; cursor: pointer; padding: 0;
   font-family: var(--mono, monospace); font-size: var(--fs-2xs); font-weight: 700;
   color: var(--text-secondary); }
@@ -1001,7 +1003,7 @@ const GAMES_CSS: &str = "
   color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .games-join { display: flex; gap: .5rem; padding: .75rem 1rem;
   border-top: 1px solid var(--border-app); }
-.games-join .app-input { flex: 1 1 auto; min-width: 0;
+.games-join .pk-input { flex: 1 1 auto; min-width: 0;
   font-family: var(--mono, monospace); font-size: var(--fs-xs); }
 .games-join-err { margin: 0; padding: 0 1rem .75rem; font-size: var(--fs-2xs);
   font-family: var(--mono, monospace); color: var(--color-error); }
@@ -1024,7 +1026,7 @@ const GAMES_CSS: &str = "
   padding: .35rem .5rem; }
 .games-search { display: flex; align-items: center; gap: .5rem; margin-left: auto;
   flex: 1 1 12rem; max-width: 18rem; min-width: 0; }
-.games-search .app-input { flex: 1 1 auto; min-width: 0;
+.games-search .pk-input { flex: 1 1 auto; min-width: 0;
   font-family: var(--mono, monospace); font-size: var(--fs-xs); }
 
 .games-progress { display: flex; flex-direction: column; gap: .75rem; padding: .75rem 1rem; }
@@ -1034,10 +1036,10 @@ const GAMES_CSS: &str = "
   /* Tap targets ≥44px, search takes the full row, no hover-stick. */
   .games-search { max-width: none; }
   /* 2.75rem is 35.75px at the 13px root — the lesson styles.rs records
-     on .app-btn applies here too: rems lie about targets. 44px, not rem. */
+     on .pk-btn applies here too: rems lie about targets. 44px, not rem. */
   .games-continue-card { padding: 1rem; min-height: 44px; }
   .games-continue-card:hover { background: transparent; border-left-color: transparent; }
-  .games-join .app-input, .games-join .app-btn { min-height: 2.75rem; }
+  .games-join .pk-input { min-height: 44px; }
   .games-featured-cta { padding: .875rem 1.25rem; }
 }
 ";

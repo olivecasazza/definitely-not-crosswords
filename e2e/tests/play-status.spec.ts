@@ -308,7 +308,7 @@ test("the error card clears AA, and its action clears 3:1, in both themes", asyn
     // Pin each surface to the token the design claims, THEN measure. Two
     // reasons, and both are the reason the token is checked at all:
     //   • a palette change fails here, in the spec that claims the number;
-    //   • `body` and `.app-btn` cross-fade `color`/`border-color` over .15s, so
+    //   • `body` cross-fades `color`/`border-color` over .15s, so
     //     a colour read immediately after the flip is a mid-transition value.
     //     `toHaveCSS` is a web-first assertion: it polls until the settled
     //     value is there, which is a wait with a condition rather than a sleep.

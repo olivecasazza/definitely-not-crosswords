@@ -1,6 +1,7 @@
 use crate::components::auth_layout::AuthLayout;
 use dioxus::prelude::*;
 use gloo_net::http::Request;
+use panel_kit::widgets::button::Button;
 use serde::Deserialize;
 
 /// Simple percent-encoder for application/x-www-form-urlencoded values.
@@ -276,7 +277,7 @@ pub fn Login() -> Element {
                     label { r#for: "email", class: "auth-label", "Email Address" }
                     input {
                         id: "email",
-                        class: "app-input auth-field",
+                        class: "pk-input auth-field",
                         r#type: "email",
                         // 1.3.5 Identify Input Purpose (AA): without these the
                         // password manager cannot fill the sign-in form at all.
@@ -300,7 +301,7 @@ pub fn Login() -> Element {
                     label { r#for: "password", class: "auth-label", "Password" }
                     input {
                         id: "password",
-                        class: "app-input auth-field",
+                        class: "pk-input auth-field",
                         r#type: "password",
                         autocomplete: "current-password",
                         aria_invalid: *password_touched.read() && !password_error.is_empty(),
@@ -317,9 +318,10 @@ pub fn Login() -> Element {
                 crate::components::turnstile::Turnstile { site_key: site_key.clone() }
 
                 // Submit
-                button {
+                Button {
+                    on_press: move |_| {},
                     r#type: "submit",
-                    class: "app-btn app-btn-active auth-submit",
+                    class: "pk-btn primary auth-submit",
                     disabled: *loading.read() || is_invalid,
                     if *loading.read() { "Signing in..." } else { "Sign In" }
                 }
@@ -345,11 +347,11 @@ pub fn Login() -> Element {
                 div { class: "auth-divider",
                     span { class: "muted", "or" }
                 }
-                button {
+                Button {
                     r#type: "button",
-                    class: "app-btn auth-submit",
+                    class: "pk-btn auth-submit",
                     disabled: *loading.read(),
-                    onclick: handle_dev_bypass,
+                    on_press: handle_dev_bypass,
                     "🔑 Developer Admin Bypass"
                 }
             }

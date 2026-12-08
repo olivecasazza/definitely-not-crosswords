@@ -3,6 +3,7 @@
 
 use crate::store::use_app_state;
 use dioxus::prelude::*;
+use panel_kit::widgets::button::Button;
 use panel_kit::widgets::table::table;
 use panel_kit_core::widgets::data_table::{Align, ColumnKind};
 use panel_kit_core::widgets::table::{
@@ -58,11 +59,11 @@ pub fn ConfirmModal(
                 h2 { class: "confirm-modal-title", "{title}" }
                 p { class: "muted confirm-modal-body", "{body}" }
                 div { class: "confirm-modal-actions",
-                    button { id: "modal-cancel", class: "app-btn", onclick: move |_| on_cancel.call(()), "Cancel" }
-                    button {
-                        class: "app-btn confirm-modal-danger",
+                    Button { id: "modal-cancel",  on_press: move |_| on_cancel.call(()), "Cancel" }
+                    Button {
+                        class: "pk-btn confirm-modal-danger",
                         disabled: busy,
-                        onclick: move |_| on_confirm.call(()),
+                        on_press: move |_| on_confirm.call(()),
                         "{confirm_label}"
                     }
                 }
@@ -85,11 +86,11 @@ pub fn Drawer(title: String, on_close: EventHandler<()>, children: Element) -> E
                 onclick: move |e| e.stop_propagation(),
                 div { class: "drawer-head",
                     span { class: "drawer-title", "{title}" }
-                    button {
+                    Button {
                         id: "drawer-close",
-                        class: "drawer-close",
+                        class: "pk-btn drawer-close",
                         aria_label: "Close",
-                        onclick: move |_| on_close.call(()),
+                        on_press: move |_| on_close.call(()),
                         "✕"
                     }
                 }
@@ -185,11 +186,11 @@ pub fn SectionTabs(tabs: Vec<String>, active: usize, on_select: EventHandler<usi
     rsx! {
         div { class: "section-tabs", role: "tablist",
             for (i, t) in tabs.into_iter().enumerate() {
-                button {
-                    class: if i == active { "section-tab section-tab-active" } else { "section-tab" },
+                Button {
+                    pressed: Some(i == active),
                     role: "tab",
                     aria_selected: i == active,
-                    onclick: move |_| on_select.call(i),
+                    on_press: move |_| on_select.call(i),
                     "{t}"
                 }
             }
@@ -214,15 +215,22 @@ pub fn SquarePulse() -> Element {
     }
 }
 
-/// A small panel-kit badge for a status or marker ("YOU", "draft",
-/// "verified"). Read-only: clicks do nothing.
+/// A small read-only panel-kit badge for a status or marker ("you", "draft",
+/// a grid size). panel-kit's `Badge` is always a button (badges drive
+/// filters there), which would make every static label a focusable control
+/// that does nothing; this paints the same badge markup and classes without
+/// the button.
 pub fn tag(value: &str, tone: panel_kit::badge::BadgeTone) -> Element {
-    use panel_kit::badge::{Badge, BadgeKind, BadgeSpec};
-    let mut spec = BadgeSpec::new("tag", value, BadgeKind::Generic);
-    spec.small = true;
-    spec.tone = Some(tone);
+    let class = format!(
+        "badge badge-generic badge-chip badge-tone-{} badge-variant-outline small",
+        tone.as_str()
+    );
     rsx! {
-        Badge { spec, on_action: move |_| {} }
+        span { class: "{class}", title: "{value}",
+            span { class: "badge-main",
+                span { class: "badge-label", "{value}" }
+            }
+        }
     }
 }
 

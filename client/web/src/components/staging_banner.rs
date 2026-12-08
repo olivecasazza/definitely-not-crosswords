@@ -10,6 +10,7 @@
 use crate::store::use_app_state;
 use dioxus::prelude::*;
 use gloo_storage::{LocalStorage, Storage};
+use panel_kit::widgets::button::Button;
 
 /// Pre-filled "new issue" URL, labelled `staging` so reports from here are
 /// distinguishable from prod. KISS — just a link to GitHub's issue form.
@@ -62,10 +63,10 @@ pub fn StagingBanner() -> Element {
                 style: "font-weight:bold;text-decoration:underline;white-space:nowrap",
                 "Report a bug →"
             }
-            button {
-                class: "staging-dismiss",
+            Button {
+                class: "pk-btn staging-dismiss",
                 aria_label: "Dismiss",
-                onclick: move |_| {
+                on_press: move |_| {
                     let _ = LocalStorage::set("staging_dismissed", true);
                     let mut dismissed = state.banner_dismissed;
                     dismissed.set(true);

@@ -81,7 +81,7 @@ pub const DESIGN: &str = r#"
   --font-sans: 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 
   /* Type scale (rem) + weights are numeric. The values are RENDERED px at the
-     13px root panel-kit sets on <html> (see the 44px note on .app-btn below:
+     13px root panel-kit sets on <html> (see the 44px note on .pk-btn below:
      every rem in the app resolves against 13px): .85rem=11, .95rem=12.4,
      1rem=13, 1.08rem=14, 1.25rem=16.25, 1.5rem=19.5, 2rem=26.
      THE FLOOR IS LOAD-BEARING. The old ladder rendered its three smallest
@@ -125,7 +125,7 @@ pub const DESIGN: &str = r#"
   --bg-cell-empty: #dcdce0;  /* recessed: input fills, blocked cells, tracks */
   --bg-cell-letter: #ffffff; /* raised: filled crossword cell, row hover, badge */
   --text-primary: #18181b;   /* 16.6:1 on --bg-card */
-  /* was #71717a — 4.40:1 on a card, i.e. below AA for body text, the .app-btn
+  /* was #71717a — 4.40:1 on a card, i.e. below AA for body text, the .pk-btn
      label and every panel-kit --dim consumer. #52525b restores the ~7.2:1 that
      dark mode's secondary text already had. */
   --text-secondary: #52525b;
@@ -265,43 +265,36 @@ a { color: inherit; text-decoration: none; }
    (3.20:1 light, which is why this read as a dark-only bug). --text-secondary is
    6.9:1 dark / 7.2:1 light — the same token the boot card's .boot-btn uses, and
    the one the light palette already picked over #71717a for the label. */
-.app-btn { font-family: var(--font-sans); padding: .5rem .9rem; min-height: 44px; font-size: var(--fs-md);
-  font-weight: 600; border: 1px solid var(--text-secondary); border-radius: 0; background-color: var(--bg-card);
-  color: var(--text-secondary); transition: all .15s ease; cursor: pointer;
-  /* min-height alone does not centre anything: the box is 44px but the label
-     lays out at the top, so every pixel of slack collects BELOW the text.
-     Measured on "Sign in": 8.5px above the glyphs, 21.5px below — 13px of
-     dead space under the label. Centring is what makes the min-height read
-     as a button rather than as padding. */
-  display: inline-flex; align-items: center; justify-content: center; }
-/* Hover brightens to --text-primary (15:1 dark / 16.6:1 light), not to
-   --border-hover, which is 1.6:1 on the dark card: the old hover rule quietly
-   dropped the boundary below 3:1 in the very state the pointer is on. */
-.app-btn:hover { color: var(--text-primary); border-color: var(--text-primary); }
-.app-btn:disabled { opacity: .5; cursor: not-allowed; }
-/* `.app-btn:hover` is (0,2,0) and would otherwise beat this (0,1,0), so the
-   accent used to vanish under the pointer — the `.section-tab-active` idiom
-   below, one line up, for the same reason. */
-.app-btn-active, .app-btn-active:hover { color: var(--text-primary); border-color: var(--color-primary); }
-/* The house ring (panel-kit ships `.ws-root :focus-visible`, which cannot reach
-   an .app-btn rendered outside a workspace — the post-mount error panel is a
-   SIBLING of .ws-root under main.app-main, so it fell back to the UA ring). */
-.app-btn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+/* panel-kit's Button (`.pk-btn`, also on button-styled links) at the house
+   target: 44px tall with the label centred (panel-kit ships an 11px, 1px-padded
+   control). 44px, not 2.75rem: panel-kit sets a 13px root, so rems undershoot.
+   Hover brightens to --text-primary (15:1 dark / 16.6:1 light). */
+.pk-btn { min-height: 44px; padding: .5rem .9rem; font-size: var(--fs-md);
+  display: inline-flex; align-items: center; justify-content: center; gap: .375rem;
+  color: var(--text-secondary); border-color: var(--text-secondary); text-decoration: none; }
+.pk-btn:hover { color: var(--text-primary); border-color: var(--text-primary); background: var(--bg-card); }
+.pk-btn:disabled { opacity: .5; cursor: not-allowed; }
+/* The primary action: accent edge. (0,2,0) so hover cannot drop it. */
+.pk-btn.primary, .pk-btn.primary:hover { color: var(--text-primary); border-color: var(--color-primary); }
+/* The house ring: panel-kit's ring only applies inside a workspace. */
+.pk-btn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 /* 44px, not 2.75rem: the boot card's .boot-btn measures 44.0px because it renders
    BEFORE panel-kit exists, when the root is still 16px. panel-kit's
    `body, html, #main` rule sets font-size:13px on <html>, so every rem in the app
    resolves against 13px and 2.75rem is 35.75px here — the delta's arithmetic
    assumed the pre-boot root. Measured in Chromium: 2.75rem -> 35.75px, 44px ->
-   44.0px. This is a house-atom change: every .app-btn in the app grows, including
+   44.0px. This is a house-atom change: every .pk-btn in the app grows, including
    the header's theme toggle / Sign in / Sign out / Resume and the confirm modal. */
 /* 1.25rem = 16.25px at the 13px root — above 16px ON PURPOSE: iOS Safari
    force-zooms the viewport when a focused input's text is under 16px, which
    breaks the form layout exactly when the user tries to type. Buttons don't
-   zoom, so the 44px .app-btn keeps --fs-md; only inputs pay this. */
-.app-input { background-color: var(--bg-cell-empty); color: var(--text-primary); border: 1px solid var(--border-app);
-  border-radius: 0; outline: none; padding: .4rem .6rem; font-size: var(--fs-lg);
+   zoom, so the 44px .pk-btn keeps --fs-md; only inputs pay this. */
+/* panel-kit's input and select primitives at the house size: the 16px+ font
+   (iOS zoom, above), the recessed fill, and panel-kit's own 2px focus ring. */
+.pk-input, .pk-select { background-color: var(--bg-cell-empty); color: var(--text-primary); border: 1px solid var(--border-app);
+  border-radius: 0; padding: .4rem .6rem; font-size: var(--fs-lg); min-height: 44px;
   transition: border-color .15s ease; }
-.app-input:focus { border-color: var(--color-primary); }
+.pk-input:focus, .pk-select:focus { border-color: var(--color-primary); }
 /* The UA placeholder measured 4.3:1 on --bg-cell-empty (#757575 on #09090b in
    Chromium) — below the 4.5:1 text floor. --text-secondary is the dimmest
    token that clears it in BOTH themes (6.91:1 dark / 5.65:1 on the recessed
@@ -309,11 +302,11 @@ a { color: inherit; text-decoration: none; }
    value" look: every auth field pairs it with a visible label, so the value
    needs no placeholder-based disambiguation. `opacity: 1` stops the UA
    applying its own extra fade on top of the token. */
-.app-input::placeholder { color: var(--text-secondary); opacity: 1; }
-/* A <select> keeps the .app-input box. panel-kit's .pk-select drops the UA
+.pk-input::placeholder { color: var(--text-secondary); opacity: 1; }
+/* A <select> keeps the .pk-input box. panel-kit's .pk-select drops the UA
    appearance (the platform's own popup-button chrome painted over the box)
    and draws the chevron, which needs this room on the right. */
-select.app-input.pk-select { padding-right: 1.75rem; }
+select.pk-select { padding-right: 1.75rem; }
 
 /* ── Touch-target expansion (WCAG 2.5.5 / 2.5.8) ────────────────────────────
    Some controls must stay VISUALLY small — a BETA chip, a ✕, a direction
@@ -423,22 +416,9 @@ select.app-input.pk-select { padding-right: 1.75rem; }
   font-variant-numeric: tabular-nums; line-height: 1.1; }
 .stat-tile-sub { font-size: var(--fs-2xs); }
 
-.section-tabs { display: flex; border: 1px solid var(--border-app); width: fit-content; max-width: 100%; }
-.section-tab { padding: .4rem .8rem; background: var(--bg-card); color: var(--text-secondary); position: relative;
-  border: none; cursor: pointer; font-family: var(--mono, monospace); font-size: var(--fs-2xs);
-  text-transform: uppercase; letter-spacing: .05em; transition: color .15s ease, background .15s ease; }
-.section-tab:hover { color: var(--text-primary); }
-.section-tab + .section-tab { border-left: 1px solid var(--border-app); }
-/* The strip stays visually compact; each tab's clickable area is 44px tall.
-   The strip is one row at the top of its panel, so the expanded boxes reach
-   into panel padding, never into another control. */
-.section-tab::after { content: ""; position: absolute; left: 50%; top: 50%;
-  transform: translate(-50%, -50%); width: max(100%, 44px); height: max(100%, 44px); }
-/* Active tab is a selection fill, not an accent fill — same reason as
-   .cw-focused: its meaning is "brighter than its siblings", so it takes
-   --fill-yellow/--fill-ink rather than the pastel, which inverts in light. */
-.section-tab-active, .section-tab-active:hover { background: var(--fill-yellow); color: var(--fill-ink); }
-@media (max-width: 760px) { .section-tabs { width: 100%; display: flex; } .section-tab { flex: 1 1 0; } }
+/* Section switchers: a row of panel-kit Buttons (`pressed` marks the open one). */
+.section-tabs { display: flex; gap: .25rem; flex-wrap: wrap; }
+@media (max-width: 760px) { .section-tabs > .pk-btn { flex: 1 1 0; } }
 
 .rank-badge { width: 2rem; height: 2rem; border: 1px solid; font-weight: 700;
   display: inline-flex; align-items: center; justify-content: center;
@@ -485,16 +465,15 @@ select.app-input.pk-select { padding-right: 1.75rem; }
    the app's 20 animated surfaces still moving. `!important` is the correct
    tool: a user preference must outrank component styling, and it is already
    the established mechanism in this codebase (generation_progress.rs:327).
-   The four selectors whose CSS is in this same file (body, .app-btn,
-   .app-input, .section-tab) do not strictly need it, but it is applied
+   The four selectors whose CSS is in this same file (body, .pk-btn,
+   .pk-input) do not strictly need it, but it is applied
    uniformly so the block has one rule rather than two. */
 @media (prefers-reduced-motion: reduce) {
   /* Transitions → instant. The end state is unchanged; only the
      interpolation goes. `body` is the theme-toggle cross-fade. */
   body,
-  .app-btn,
-  .app-input,
-  .section-tab,
+  .pk-btn,
+  .pk-input,
   .site-header .navlink,
   .game-row,
   .games-continue-card,
@@ -615,7 +594,7 @@ select.app-input.pk-select { padding-right: 1.75rem; }
   display: flex; flex-direction: column; gap: .75rem; }
 /* The card border stays .app-card's --border-app (1.19:1 dark). That is the
    app-wide boundary, not a control: the card is a decorative box and the text
-   inside carries the meaning. The controls inside (the .app-btn recovery link)
+   inside carries the meaning. The controls inside (the .pk-btn recovery link)
    are a different story and get --text-secondary. */
 /* `--text-primary` explicitly, not inherited: `body` cross-fades `color` over
    .15s (styles.rs:213), so an inherited title is mid-transition for the first

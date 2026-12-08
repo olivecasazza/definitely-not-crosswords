@@ -1595,7 +1595,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1829,7 +1829,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3504,7 +3504,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3914,8 +3914,8 @@ checksum = "d7b497d21a8b6fbb4b5a544f8fadb77e801a09ae0add9e411d31c6f89e3c1e90"
 
 [[package]]
 name = "panel-kit"
-version = "1.2.0"
-source = "git+https://github.com/ocasazza/panel-kit.git?rev=4303e845cd2769368547f00ec1a4e225ac7d32db#4303e845cd2769368547f00ec1a4e225ac7d32db"
+version = "2.2.0"
+source = "git+https://github.com/ocasazza/panel-kit.git?rev=e4b6b6b2c51f3f65dd317c252669f7e067875bdc#e4b6b6b2c51f3f65dd317c252669f7e067875bdc"
 dependencies = [
  "dioxus",
  "gloo-storage",
@@ -3931,8 +3931,8 @@ dependencies = [
 
 [[package]]
 name = "panel-kit-core"
-version = "1.2.0"
-source = "git+https://github.com/ocasazza/panel-kit.git?rev=4303e845cd2769368547f00ec1a4e225ac7d32db#4303e845cd2769368547f00ec1a4e225ac7d32db"
+version = "2.2.0"
+source = "git+https://github.com/ocasazza/panel-kit.git?rev=e4b6b6b2c51f3f65dd317c252669f7e067875bdc#e4b6b6b2c51f3f65dd317c252669f7e067875bdc"
 dependencies = [
  "serde",
  "serde_json",
@@ -3940,8 +3940,8 @@ dependencies = [
 
 [[package]]
 name = "panel-kit-grammar"
-version = "1.2.0"
-source = "git+https://github.com/ocasazza/panel-kit.git?rev=4303e845cd2769368547f00ec1a4e225ac7d32db#4303e845cd2769368547f00ec1a4e225ac7d32db"
+version = "2.2.0"
+source = "git+https://github.com/ocasazza/panel-kit.git?rev=e4b6b6b2c51f3f65dd317c252669f7e067875bdc#e4b6b6b2c51f3f65dd317c252669f7e067875bdc"
 dependencies = [
  "panel-kit-core",
  "pest",
@@ -4497,7 +4497,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7258,7 +7258,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]

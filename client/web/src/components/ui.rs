@@ -3,6 +3,12 @@
 
 use crate::store::use_app_state;
 use dioxus::prelude::*;
+use panel_kit::widgets::button::Button;
+use panel_kit::widgets::table::table;
+use panel_kit_core::widgets::data_table::{Align, ColumnKind};
+use panel_kit_core::widgets::table::{
+    ColumnWidth, TableCell, TableColumn, TableModel, TableRow, TableView,
+};
 
 /// Global toast stack, rendered once in the shell. Desktop: top-right.
 /// Mobile: bottom-center. Queue via `AppState::toast(severity, msg)`;
@@ -53,11 +59,11 @@ pub fn ConfirmModal(
                 h2 { class: "confirm-modal-title", "{title}" }
                 p { class: "muted confirm-modal-body", "{body}" }
                 div { class: "confirm-modal-actions",
-                    button { id: "modal-cancel", class: "app-btn", onclick: move |_| on_cancel.call(()), "Cancel" }
-                    button {
-                        class: "app-btn confirm-modal-danger",
+                    Button { id: "modal-cancel",  on_press: move |_| on_cancel.call(()), "Cancel" }
+                    Button {
+                        class: "pk-btn confirm-modal-danger",
                         disabled: busy,
-                        onclick: move |_| on_confirm.call(()),
+                        on_press: move |_| on_confirm.call(()),
                         "{confirm_label}"
                     }
                 }
@@ -80,11 +86,11 @@ pub fn Drawer(title: String, on_close: EventHandler<()>, children: Element) -> E
                 onclick: move |e| e.stop_propagation(),
                 div { class: "drawer-head",
                     span { class: "drawer-title", "{title}" }
-                    button {
+                    Button {
                         id: "drawer-close",
-                        class: "drawer-close",
+                        class: "pk-btn drawer-close",
                         aria_label: "Close",
-                        onclick: move |_| on_close.call(()),
+                        on_press: move |_| on_close.call(()),
                         "✕"
                     }
                 }
@@ -180,11 +186,11 @@ pub fn SectionTabs(tabs: Vec<String>, active: usize, on_select: EventHandler<usi
     rsx! {
         div { class: "section-tabs", role: "tablist",
             for (i, t) in tabs.into_iter().enumerate() {
-                button {
-                    class: if i == active { "section-tab section-tab-active" } else { "section-tab" },
+                Button {
+                    pressed: Some(i == active),
                     role: "tab",
                     aria_selected: i == active,
-                    onclick: move |_| on_select.call(i),
+                    on_press: move |_| on_select.call(i),
                     "{t}"
                 }
             }
@@ -207,4 +213,69 @@ pub fn SquarePulse() -> Element {
             }
         }
     }
+}
+
+/// A small read-only panel-kit badge for a status or marker ("you", "draft",
+/// a grid size). panel-kit's `Badge` is always a button (badges drive
+/// filters there), which would make every static label a focusable control
+/// that does nothing; this paints the same badge markup and classes without
+/// the button.
+pub fn tag(value: &str, tone: panel_kit::badge::BadgeTone) -> Element {
+    let class = format!(
+        "badge badge-generic badge-chip badge-tone-{} badge-variant-outline small",
+        tone.as_str()
+    );
+    rsx! {
+        span { class: "{class}", title: "{value}",
+            span { class: "badge-main",
+                span { class: "badge-label", "{value}" }
+            }
+        }
+    }
+}
+
+/// A column: key, title, kind, alignment, fixed width in `ch` (0: flexible).
+pub type Col = (&'static str, &'static str, ColumnKind, Align, u16);
+
+/// A text table from columns and `(row id, cells)`, painted by panel-kit's
+/// table component (sorting, filtering, keyboard focus come with it).
+pub fn text_table(
+    name: &str,
+    cols: &[Col],
+    rows: Vec<(String, Vec<String>)>,
+    on_row: Option<EventHandler<String>>,
+) -> Element {
+    let model = TableModel {
+        columns: cols
+            .iter()
+            .map(|&(key, title, kind, align, ch)| TableColumn {
+                key: key.to_string(),
+                title: title.to_string(),
+                width: if ch == 0 {
+                    ColumnWidth::Flex { weight: 1 }
+                } else {
+                    ColumnWidth::Fixed { value: ch }
+                },
+                align,
+                kind,
+            })
+            .collect(),
+        rows: rows
+            .into_iter()
+            .map(|(id, cells)| TableRow {
+                id,
+                cells: cells.into_iter().map(TableCell::Text).collect(),
+                tags: Vec::new(),
+            })
+            .collect(),
+    };
+    let refs: Vec<&TableRow> = model.rows.iter().collect();
+    table(
+        name,
+        TableView {
+            columns: &model.columns,
+            rows: &refs,
+        },
+        on_row,
+    )
 }

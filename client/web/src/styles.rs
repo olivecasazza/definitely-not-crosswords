@@ -18,6 +18,10 @@ pub const DESIGN: &str = r#"
 @import url('https://fonts.googleapis.com/css2?family=Inconsolata:wght@400;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&display=swap');
 
 :root {
+  /* panel-kit's touch-target floor (its default is WCAG AA's 24px); every
+     panel-kit control that honours it (dock chips, table filters) meets the
+     app's 44px. */
+  --hit-min: 44px;
   --bg-app: #121212;
   --bg-card: #18181b;
   --bg-cell-empty: #09090b;

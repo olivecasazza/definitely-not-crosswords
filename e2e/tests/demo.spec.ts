@@ -550,7 +550,7 @@ test("authenticated product tour", async ({ page, browser }, testInfo) => {
     // Compare — pick an opponent and let the head-to-head render. The player
     // list is scoped to teammates (the e2e users share a seeded team, and the
     // co-op completion above gives them a real match record).
-    const picker = page.locator("select.app-input");
+    const picker = page.locator("select.pk-select");
     await picker.scrollIntoViewIfNeeded();
     await expect(picker).toBeVisible();
     const opponentCount = await picker.locator("option").count();

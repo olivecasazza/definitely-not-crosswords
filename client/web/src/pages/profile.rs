@@ -11,14 +11,16 @@ use crossword_core::auth::Role;
 use crossword_core::fmt::format_date;
 use dioxus::prelude::*;
 use gloo_storage::{LocalStorage, Storage};
-use panel_kit::{LayoutBuilder, Mode, PanelKind, PanelWin};
+use panel_kit::badge::BadgeTone;
+use panel_kit::widgets::button::Button;
+use panel_kit::{Mode, PanelKind, PanelWin};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::components::identicon::Identicon;
 use crate::components::pro_upgrade::ProUpgrade;
-use crate::components::ui::{ConfirmModal, SectionTabs};
+use crate::components::ui::{self, ConfirmModal, SectionTabs};
 use crate::net;
 use crate::store::{use_app_state, Severity, SubStatus};
 use crate::Route;
@@ -47,14 +49,18 @@ impl PanelKind for Panel {
 /// Vec order is the mobile stack order: Identity → Security → Subscription →
 /// Preferences → Danger.
 fn default_layout() -> Vec<PanelWin<Panel>> {
-    let mut b = LayoutBuilder::new();
-    vec![
-        b.at(Panel::Identity, 16.0, 16.0, 640.0, 460.0),
-        b.at(Panel::Security, 16.0, 492.0, 640.0, 472.0),
-        b.at(Panel::Subscription, 672.0, 16.0, 608.0, 460.0),
-        b.at(Panel::Preferences, 672.0, 492.0, 608.0, 472.0),
-        b.at(Panel::Danger, 1296.0, 16.0, 608.0, 948.0),
-    ]
+    crate::workspace::grid_defaults(
+        &[
+            Panel::Identity,
+            Panel::Subscription,
+            Panel::Danger,
+            Panel::Security,
+            Panel::Preferences,
+        ],
+        3,
+        16.0,
+        16.0,
+    )
 }
 
 /// The router's fallthrough for procedures that haven't landed yet
@@ -199,7 +205,7 @@ pub fn Profile() -> Element {
                         div {
                             Link {
                                 to: Route::Games {},
-                                class: "app-btn",
+                                class: "pk-btn",
                                 style: "width: max-content; font-size: var(--fs-md); font-family: monospace; text-transform: uppercase; letter-spacing: .05em;",
                                 "← Back to Lobby"
                             }
@@ -250,11 +256,11 @@ pub fn Profile() -> Element {
                         if !email_verified {
                             div { class: "pf-warn-row",
                                 span { "Your email address isn't verified yet." }
-                                button {
-                                    class: "app-btn",
+                                Button {
+
                                     style: "font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap;",
                                     disabled: resend_busy(),
-                                    onclick: move |_| {
+                                    on_press: move |_| {
                                         let email = email_for_resend.clone();
                                         spawn_local(async move {
                                             resend_busy.set(true);
@@ -341,7 +347,7 @@ pub fn Profile() -> Element {
                                     label { r#for: "profile-name", class: "pf-label", "Display Name" }
                                     input {
                                         id: "profile-name",
-                                        class: "app-input",
+                                        class: "pk-input",
                                         style: "width: 100%; padding: .75rem 1rem;",
                                         r#type: "text",
                                         required: true,
@@ -356,9 +362,10 @@ pub fn Profile() -> Element {
                                         div { class: "error", style: INLINE_ERR, "{name_error}" }
                                     }
                                 }
-                                button {
+                                Button {
+                                    on_press: move |_| {},
                                     r#type: "submit",
-                                    class: "app-btn app-btn-active",
+                                    class: "pk-btn primary",
                                     style: "width: 100%; justify-content: center; font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding: .75rem 1rem;",
                                     disabled: updating(),
                                     if updating() { "Saving..." } else { "Update Profile" }
@@ -439,18 +446,18 @@ pub fn Profile() -> Element {
                                 div { class: "pf-input-row",
                                     input {
                                         id: "pw-current",
-                                        class: "app-input",
+                                        class: "pk-input",
                                         style: "flex: 1; padding: .75rem 1rem;",
                                         r#type: if show_cur() { "text" } else { "password" },
                                         autocomplete: "current-password",
                                         value: "{cur_pw}",
                                         oninput: move |e| cur_pw.set(e.value()),
                                     }
-                                    button {
+                                    Button {
                                         r#type: "button",
-                                        class: "app-btn pf-show-btn",
+                                        class: "pk-btn pf-show-btn",
                                         aria_label: "Toggle current password visibility",
-                                        onclick: move |_| {
+                                        on_press: move |_| {
                                             let v = !show_cur();
                                             show_cur.set(v);
                                         },
@@ -463,7 +470,7 @@ pub fn Profile() -> Element {
                                 div { class: "pf-input-row",
                                     input {
                                         id: "pw-new",
-                                        class: "app-input",
+                                        class: "pk-input",
                                         style: "flex: 1; padding: .75rem 1rem;",
                                         r#type: if show_new() { "text" } else { "password" },
                                         autocomplete: "new-password",
@@ -473,11 +480,11 @@ pub fn Profile() -> Element {
                                             pw_new_error.set(String::new());
                                         },
                                     }
-                                    button {
+                                    Button {
                                         r#type: "button",
-                                        class: "app-btn pf-show-btn",
+                                        class: "pk-btn pf-show-btn",
                                         aria_label: "Toggle new password visibility",
-                                        onclick: move |_| {
+                                        on_press: move |_| {
                                             let v = !show_new();
                                             show_new.set(v);
                                         },
@@ -493,7 +500,7 @@ pub fn Profile() -> Element {
                                 div { class: "pf-input-row",
                                     input {
                                         id: "pw-confirm",
-                                        class: "app-input",
+                                        class: "pk-input",
                                         style: "flex: 1; padding: .75rem 1rem;",
                                         r#type: if show_conf() { "text" } else { "password" },
                                         autocomplete: "new-password",
@@ -503,11 +510,11 @@ pub fn Profile() -> Element {
                                             pw_confirm_error.set(String::new());
                                         },
                                     }
-                                    button {
+                                    Button {
                                         r#type: "button",
-                                        class: "app-btn pf-show-btn",
+                                        class: "pk-btn pf-show-btn",
                                         aria_label: "Toggle confirmation password visibility",
-                                        onclick: move |_| {
+                                        on_press: move |_| {
                                             let v = !show_conf();
                                             show_conf.set(v);
                                         },
@@ -521,9 +528,10 @@ pub fn Profile() -> Element {
                             if !pw_form_error.read().is_empty() {
                                 div { class: "error", style: INLINE_ERR, "{pw_form_error}" }
                             }
-                            button {
+                            Button {
+                                on_press: move |_| {},
                                 r#type: "submit",
-                                class: "app-btn app-btn-active",
+                                class: "pk-btn primary",
                                 style: "width: 100%; justify-content: center; font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding: .75rem 1rem;",
                                 disabled: pw_busy(),
                                 if pw_busy() { "Changing…" } else { "Change Password" }
@@ -555,7 +563,7 @@ pub fn Profile() -> Element {
                             div { class: "pf-row",
                                 div { style: "display: flex; flex-direction: column; gap: .25rem;",
                                     span { class: "pf-meta-label muted", "Current Plan" }
-                                    span { class: "pf-chip", "PRO · ACTIVE" }
+                                    {ui::tag("pro · active", BadgeTone::Ok)}
                                 }
                                 div { style: "display: flex; flex-direction: column; gap: .25rem; align-items: flex-end; text-align: right;",
                                     span { class: "pf-meta-label muted", "Generations" }
@@ -568,10 +576,10 @@ pub fn Profile() -> Element {
                                     span { style: "font-size: var(--fs-sm); font-family: monospace;", "{d}" }
                                 }
                             }
-                            button {
-                                class: "app-btn",
+                            Button {
+
                                 style: "width: max-content; font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border-color: var(--pastel-red); color: var(--pastel-red);",
-                                onclick: move |_| cancel_open.set(true),
+                                on_press: move |_| cancel_open.set(true),
                                 "Cancel subscription"
                             }
                             if cancel_open() {
@@ -701,10 +709,10 @@ pub fn Profile() -> Element {
                                 p { class: "muted pf-subheading", "Permanently remove your account and all associated data" }
                             }
                             if !danger_open() {
-                                button {
-                                    class: "app-btn",
+                                Button {
+
                                     style: "width: max-content; font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border-color: var(--pastel-red); color: var(--pastel-red);",
-                                    onclick: move |_| danger_open.set(true),
+                                    on_press: move |_| danger_open.set(true),
                                     "Delete account…"
                                 }
                             } else {
@@ -719,7 +727,7 @@ pub fn Profile() -> Element {
                                         p { class: "muted", style: "font-size: var(--fs-2xs); font-family: monospace; margin: 0;", "{email_label}" }
                                         input {
                                             id: "pf-delete-confirm",
-                                            class: "app-input",
+                                            class: "pk-input",
                                             style: "width: 100%; padding: .75rem 1rem;",
                                             r#type: "email",
                                             autocomplete: "off",
@@ -732,11 +740,11 @@ pub fn Profile() -> Element {
                                         div { class: "error", style: INLINE_ERR, "{delete_error}" }
                                     }
                                     div { style: "display: flex; flex-wrap: wrap; gap: .75rem;",
-                                        button {
-                                            class: "app-btn app-btn-active",
+                                        Button {
+                                            class: "pk-btn primary",
                                             style: "font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; padding: .625rem 1rem; background: var(--pastel-red); border-color: var(--pastel-red); color: var(--contrast-ink);",
                                             disabled: !ready || deleting(),
-                                            onclick: move |_| {
+                                            on_press: move |_| {
                                                 let email = email_for_delete.clone();
                                                 spawn_local(async move {
                                                     deleting.set(true);
@@ -764,11 +772,11 @@ pub fn Profile() -> Element {
                                             },
                                             if deleting() { "Deleting..." } else { "Delete Account" }
                                         }
-                                        button {
-                                            class: "app-btn",
+                                        Button {
+
                                             style: "font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; padding: .625rem 1rem;",
                                             disabled: deleting(),
-                                            onclick: move |_| {
+                                            on_press: move |_| {
                                                 danger_open.set(false);
                                                 delete_input.set(String::new());
                                                 delete_error.set(String::new());
@@ -917,19 +925,6 @@ const PROFILE_CSS: &str = r#"
     padding: .875rem;
     border: 1px solid var(--border-app);
     background: color-mix(in srgb, var(--bg-app) 50%, transparent);
-}
-.pf-chip {
-    display: inline-block;
-    width: max-content;
-    padding: .25rem .625rem;
-    font-size: var(--fs-2xs);
-    font-weight: 700;
-    font-family: monospace;
-    text-transform: uppercase;
-    letter-spacing: .08em;
-    background: color-mix(in srgb, var(--pastel-green) 12%, transparent);
-    color: var(--pastel-green);
-    border: 1px solid var(--pastel-green);
 }
 .pf-danger-card {
     padding: 1.5rem 2rem;

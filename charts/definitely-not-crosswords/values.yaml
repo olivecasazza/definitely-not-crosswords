@@ -121,6 +121,16 @@ auth:
   origin: "https://definitely-not-crosswords.local"
   nextAuthSecret: "supersecretsecret"
 
+# Cloudflare Turnstile bot check on sign-up, login and password reset. Off
+# unless existingSecret is set. Both keys are read from that Secret (nixlab's
+# tofu writes them to Secret Manager; an ExternalSecret syncs them); siteKey
+# overrides the public key with a literal value.
+turnstile:
+  existingSecret: ""
+  siteKey: ""
+  siteKeyKey: TURNSTILE_SITE_KEY
+  secretKeyKey: TURNSTILE_SECRET_KEY
+
 # Outbound email (verification + password-reset links) over SMTP submission.
 # Off by default: with no credentials the server logs mail bodies instead of
 # sending. Link origin is derived from APP_ENV in the server; set `origin` only
@@ -190,7 +200,9 @@ gameSeed:
   enabled: false
   schedule: "0 6 * * 1"   # weekly, Monday 06:00 UTC
   count: 5
-  topics: "animals,science,music,history,food,sports,geography,movies,space,nature"
+  # Comma-separated topics. Empty: the server's curated theme list, skipping
+  # themes already used (see seed_games). Set only to pin specific topics.
+  topics: ""
 
 # Kueue integration — applies ONLY to the gameSeed batch CronJob; the web
 # Deployment is never queue-managed. When queueName is set, seed Jobs are
@@ -229,9 +241,25 @@ database:
 # Observability Configuration
 observability:
   otel:
-    # The Rust server does not expose OTEL/Prometheus metrics yet (follow-up).
+    # Prometheus metrics on a separate listener (METRICS_PORT): the container
+    # port and a Service port named otel-metrics, which the ServiceMonitor
+    # scrapes. Never exposed through the tunnel.
     enabled: false
     port: 9464
+  # OpenTelemetry traces over OTLP/gRPC, e.g.
+  # http://tempo.monitoring.svc.cluster.local:4317. Empty: no export. With
+  # networkPolicy.enabled, allow the collector in networkPolicy.extraEgress.
+  tracing:
+    endpoint: ""
+    serviceName: ""
+  # PrometheusRule with security alerts (failed-login spikes, throttling, a
+  # new ADMIN account) and availability alerts (5xx ratio, scrape missing).
+  # Needs otel + serviceMonitor. `labels` must match the Prometheus
+  # ruleSelector (nixlab: release: prometheus).
+  alerts:
+    enabled: false
+    loginFailuresPer10m: 50
+    labels: {}
   serviceMonitor:
     enabled: false
     interval: 15s
@@ -277,6 +305,44 @@ observability:
     labels:
       grafana_dashboard: "1"
 
+
+# CiliumNetworkPolicy (cluster runs Cilium). Off by default; see
+# templates/ciliumnetworkpolicy.yaml.
+networkPolicy:
+  enabled: false
+  # Hostname-precise egress (toFQDNs + Cilium's DNS proxy). Needs a working
+  # Cilium DNS proxy: with transparent DNS proxy mode on some routing setups
+  # (nixlab: WireGuard/direct routing) proxied lookups never get an answer and
+  # every DNS query times out. false: plain DNS, and externalHosts allowed by
+  # port to destinations outside the cluster.
+  fqdn: false
+  # Who may reach the app port: the Cloudflare tunnel connector.
+  ingressFrom:
+    - namespace: ingress
+      labels:
+        app: cloudflare-tunnel
+  # Who may scrape the metrics port (when observability.otel.enabled).
+  metricsFrom:
+    - namespace: monitoring
+      labels:
+        app.kubernetes.io/name: prometheus
+  # Cilium entities that may scrape the metrics port, for a Prometheus on the
+  # host network (its traffic comes from a node: host, remote-node, and
+  # kube-apiserver on a control-plane node).
+  metricsFromEntities: []
+  # Postgres pods in the release namespace, by label (empty: no DB rule).
+  database:
+    port: 5432
+    labels: {}
+  # Outbound HTTPS/SMTP the server makes: payments, Keycloak (JWKS), Turnstile
+  # verification, mail.
+  externalHosts:
+    - { host: api.lemonsqueezy.com, port: 443 }
+    - { host: auth.casazza.io, port: 443 }
+    - { host: challenges.cloudflare.com, port: 443 }
+    - { host: smtp.mx.cloudflare.net, port: 465 }
+  # Raw Cilium egress rules appended as-is (e.g. the tracing collector).
+  extraEgress: []
 
 resources: {}
   # We usually recommend not to specify default resources and to leave this as a conscious

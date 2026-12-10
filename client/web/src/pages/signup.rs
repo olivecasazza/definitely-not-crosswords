@@ -1,11 +1,17 @@
 use crate::components::auth_layout::AuthLayout;
 use crate::net;
 use dioxus::prelude::*;
+use panel_kit::widgets::button::Button;
 use serde_json::json;
 use wasm_bindgen_futures::spawn_local;
 
 #[component]
 pub fn Signup() -> Element {
+    let site_key = crate::store::use_app_state()
+        .config
+        .read()
+        .as_ref()
+        .and_then(|c| c.turnstile_site_key.clone());
     // Already signed in? Straight to the stashed destination (or Home).
     crate::store::use_guest_only();
 
@@ -196,6 +202,7 @@ pub fn Signup() -> Element {
             let mut error = error.clone();
             let mut success = success.clone();
 
+            let captcha = crate::components::turnstile::token();
             spawn_local(async move {
                 loading.set(true);
                 error.set(String::new());
@@ -207,6 +214,7 @@ pub fn Signup() -> Element {
                         "name": name_v,
                         "username": user_v,
                         "password": pass_v,
+                        "turnstileToken": captcha,
                     })),
                 )
                 .await
@@ -231,9 +239,11 @@ pub fn Signup() -> Element {
                         }
                     }
                     Err(e) => {
-                        error.set(e);
+                        error.set(crate::components::turnstile::explain(e));
                     }
                 }
+                // Turnstile tokens are single-use; a retry needs a fresh one.
+                crate::components::turnstile::reset();
                 loading.set(false);
             });
         }
@@ -273,7 +283,7 @@ pub fn Signup() -> Element {
                     p { style: "margin: 0;", "Account created! We've sent a verification link to your email — you can sign in right away." }
                     Link {
                         to: crate::Route::Login {},
-                        class: "app-btn app-btn-active",
+                        class: "pk-btn primary",
                         style: "text-align: center; margin-top: .25rem;",
                         "Sign In"
                     }
@@ -296,7 +306,7 @@ pub fn Signup() -> Element {
                         label { r#for: "name", class: "auth-label", "Full Name" }
                         input {
                             id: "name",
-                            class: "app-input auth-field",
+                            class: "pk-input auth-field",
                             r#type: "text",
                             autocomplete: "name",
                             placeholder: "e.g. Olive Casazza",
@@ -314,7 +324,7 @@ pub fn Signup() -> Element {
                         label { r#for: "username", class: "auth-label", "Username" }
                         input {
                             id: "username",
-                            class: "app-input auth-field",
+                            class: "pk-input auth-field",
                             r#type: "text",
                             autocomplete: "username",
                             placeholder: "e.g. olivepasta",
@@ -340,7 +350,7 @@ pub fn Signup() -> Element {
                         label { r#for: "email", class: "auth-label", "Email Address" }
                         input {
                             id: "email",
-                            class: "app-input auth-field",
+                            class: "pk-input auth-field",
                             r#type: "email",
                             autocomplete: "email",
                             placeholder: "you@example.com",
@@ -366,7 +376,7 @@ pub fn Signup() -> Element {
                         label { r#for: "password", class: "auth-label", "Password" }
                         input {
                             id: "password",
-                            class: "app-input auth-field",
+                            class: "pk-input auth-field",
                             r#type: "password",
                             autocomplete: "new-password",
                             placeholder: "••••••••",
@@ -384,7 +394,7 @@ pub fn Signup() -> Element {
                         label { r#for: "confirm-password", class: "auth-label", "Confirm Password" }
                         input {
                             id: "confirm-password",
-                            class: "app-input auth-field",
+                            class: "pk-input auth-field",
                             r#type: "password",
                             autocomplete: "new-password",
                             placeholder: "••••••••",
@@ -397,10 +407,13 @@ pub fn Signup() -> Element {
                         }
                     }
 
+                    crate::components::turnstile::Turnstile { site_key: site_key.clone() }
+
                     // Submit
-                    button {
+                    Button {
+                        on_press: move |_| {},
                         r#type: "submit",
-                        class: "app-btn app-btn-active auth-submit",
+                        class: "pk-btn primary auth-submit",
                         disabled: *loading.read() || is_invalid,
                         if *loading.read() { "Creating..." } else { "Sign Up" }
                     }

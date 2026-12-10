@@ -100,6 +100,20 @@ pub async fn mutation(proc: &str, input: Option<Value>) -> Result<Value, String>
     rpc::parse_batch_single(&text)
 }
 
+/// A generated game's grid and clues (`GET /api/grids/:id`): published games,
+/// the caller's own drafts, and (for admins) any draft.
+pub async fn get_grid(id: &str) -> Result<Value, String> {
+    let url = match API_ORIGIN {
+        Some(o) => format!("{}/api/grids/{id}", o.trim_end_matches('/')),
+        None => format!("/api/grids/{id}"),
+    };
+    let resp = Request::get(&url).send().await.map_err(|e| e.to_string())?;
+    if let Some(msg) = status_error(resp.status()) {
+        return Err(msg);
+    }
+    resp.json::<Value>().await.map_err(|e| e.to_string())
+}
+
 /// Typed query: deserialize the unwrapped `result.data` into `T`.
 pub async fn query_as<T: DeserializeOwned>(proc: &str, input: Option<Value>) -> Result<T, String> {
     let data = query(proc, input).await?;

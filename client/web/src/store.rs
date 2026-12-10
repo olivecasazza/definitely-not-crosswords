@@ -76,6 +76,9 @@ pub struct AppConfig {
     pub environment: String,
     #[serde(default)]
     pub features: Features,
+    /// Public Cloudflare Turnstile key; `None` when the server has no bot check.
+    #[serde(default, rename = "turnstileSiteKey")]
+    pub turnstile_site_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]

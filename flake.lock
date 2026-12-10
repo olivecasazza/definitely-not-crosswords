@@ -1,7 +1,24 @@
 {
   "nodes": {
+    "advisory-db": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796426137,
+        "narHash": "sha256-yjCmTHU2JNbUnIhfdJGzvuaQItm0xmJYvMWU226E6E0=",
+        "owner": "rustsec",
+        "repo": "advisory-db",
+        "rev": "7720381ba9643c278c87f0a39c94c5e129d1522d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "rustsec",
+        "repo": "advisory-db",
+        "type": "github"
+      }
+    },
     "client": {
       "inputs": {
+        "advisory-db": "advisory-db",
         "crane": "crane",
         "flake-parts": "flake-parts",
         "nixpkgs": "nixpkgs",
@@ -151,6 +168,23 @@
       "original": {
         "owner": "cachix",
         "repo": "git-hooks.nix",
+        "type": "github"
+      }
+    },
+    "hydra-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1792956539,
+        "narHash": "sha256-uGKavEWcqdgBPKLUp8W6lzzO+ffSDdotgFjTSU+2JiQ=",
+        "owner": "olivecasazza",
+        "repo": "hydra",
+        "rev": "4060fb888f85b3c273ac56cae665e7c99e99fe1c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "olivecasazza",
+        "repo": "hydra",
+        "rev": "4060fb888f85b3c273ac56cae665e7c99e99fe1c",
         "type": "github"
       }
     },
@@ -344,6 +378,7 @@
       "inputs": {
         "client": "client",
         "flake-utils": "flake-utils",
+        "hydra-src": "hydra-src",
         "nixpkgs": "nixpkgs_3",
         "sops-nix": "sops-nix"
       }

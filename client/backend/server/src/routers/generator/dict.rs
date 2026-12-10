@@ -5,12 +5,13 @@
 //! part off the tokio runtime.
 
 use super::embed::{self, Candidate};
+use super::safety;
 use super::solver::Params;
 use crate::ctx::sanitised_db_error;
 use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 const WORDNET_COUNT_PATH: &str = "data/crossword/wordnet/dict/cntlist";
 
@@ -31,14 +32,26 @@ pub struct Def {
     pub gloss: String,
 }
 
+#[derive(Clone)]
 pub struct RawRow {
     pub word: String,
     pub defs: Vec<Def>,
 }
 
-/// Async: pull dictionary words (with up to 8 definitions each) in the length
-/// range. Owned + Send so the caller can move it into `spawn_blocking`.
+/// Dictionary words (with up to 8 definitions each) in the length range. The
+/// whole dictionary is read once per process (see `cache`) and filtered here.
+/// Owned + Send so the caller can move it into `spawn_blocking`.
 pub async fn fetch_rows(pool: &PgPool, p: &Params) -> Result<Vec<RawRow>, String> {
+    let all = super::cache::rows(|| load_all_rows(pool)).await?;
+    let range = p.min_len.max(0) as usize..=p.max_len.max(0) as usize;
+    Ok(all
+        .iter()
+        .filter(|r| range.contains(&r.word.len()))
+        .cloned()
+        .collect())
+}
+
+async fn load_all_rows(pool: &PgPool) -> Result<Vec<RawRow>, String> {
     let rows = sqlx::query(
         r#"
         SELECT w.word,
@@ -50,13 +63,10 @@ pub async fn fetch_rows(pool: &PgPool, p: &Params) -> Result<Vec<RawRow>, String
             ) d
           ), '[]'::json) AS defs
         FROM "DictionaryWord" w
-        WHERE w.length BETWEEN $1 AND $2
-          AND EXISTS (SELECT 1 FROM "DictionaryDefinition" dd WHERE dd."wordId" = w.id)
+        WHERE EXISTS (SELECT 1 FROM "DictionaryDefinition" dd WHERE dd."wordId" = w.id)
         ORDER BY w.length DESC, w.word ASC
         "#,
     )
-    .bind(p.min_len)
-    .bind(p.max_len)
     .fetch_all(pool)
     .await
     .map_err(|e| sanitised_db_error("load the dictionary words", &e))?;
@@ -84,7 +94,12 @@ pub async fn fetch_rows(pool: &PgPool, p: &Params) -> Result<Vec<RawRow>, String
 
 /// Read WordNet `cntlist` (`tag_cnt sense_key sense_number`) into a per-lemma
 /// frequency total, mirroring `loadWordNetFrequencyScores`. Missing file => empty.
-fn load_frequency_scores() -> HashMap<String, f64> {
+/// Read once per process.
+fn load_frequency_scores() -> std::sync::Arc<HashMap<String, f64>> {
+    super::cache::frequency(load_frequency_scores_uncached)
+}
+
+fn load_frequency_scores_uncached() -> HashMap<String, f64> {
     let mut scores: HashMap<String, f64> = HashMap::new();
     let Ok(contents) = std::fs::read_to_string(WORDNET_COUNT_PATH) else {
         return scores;
@@ -120,8 +135,7 @@ fn clean_clue(gloss: &str) -> String {
 }
 
 fn bad_gloss_patterns() -> &'static [regex::Regex] {
-    static PATTERNS: OnceLock<Vec<regex::Regex>> = OnceLock::new();
-    PATTERNS.get_or_init(|| {
+    static PATTERNS: LazyLock<Vec<regex::Regex>> = LazyLock::new(|| {
         [
             r"(?i)\babbreviation\b",
             r"(?i)\bacronym\b",
@@ -138,7 +152,8 @@ fn bad_gloss_patterns() -> &'static [regex::Regex] {
         .iter()
         .map(|p| regex::Regex::new(p).unwrap())
         .collect()
-    })
+    });
+    PATTERNS.as_slice()
 }
 
 /// Port of `scoreWordQuality`. Assumes `word` is uppercase ASCII (as seeded).
@@ -225,6 +240,26 @@ fn candidate_embed_text(word: &str, defs: &[Def]) -> String {
     format!("{}: {}", word.to_lowercase(), glosses)
 }
 
+/// Size of the theme vocabulary the solver favours (see `normalize_relevance`).
+const THEME_WORDS: usize = 200;
+
+/// Map raw topic relevance onto 0..=1 per topic: the median candidate is 0, the
+/// top 1% are 1. Raw cosine ranges differ by topic and model, so fixed solver
+/// weights only mean the same thing on a normalized scale.
+fn normalize_relevance(raw: HashMap<String, f64>) -> HashMap<String, f64> {
+    let mut sorted: Vec<f64> = raw.values().copied().collect();
+    if sorted.is_empty() {
+        return raw;
+    }
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let median = sorted[sorted.len() / 2];
+    let top = sorted[((sorted.len() - 1) as f64 * 0.99) as usize];
+    let span = (top - median).max(f64::EPSILON);
+    raw.into_iter()
+        .map(|(w, s)| (w, ((s - median) / span).clamp(0.0, 1.0)))
+        .collect()
+}
+
 /// CPU-bound: score quality, run the embedding model for topic relevance, and
 /// assemble the indexes the solver needs. Port of `loadDictionary`'s body.
 pub fn build_dictionary(
@@ -243,15 +278,26 @@ pub fn build_dictionary(
     let total_rows = rows.len();
     let scored: Vec<Scored> = rows
         .into_iter()
-        .map(|r| {
+        .filter_map(|r| {
+            if safety::blocked_word(&r.word) {
+                return None;
+            }
+            let safe_defs: Vec<Def> = r
+                .defs
+                .into_iter()
+                .filter(|d| !safety::blocked_gloss(&d.gloss))
+                .collect();
+            if safe_defs.is_empty() {
+                return None;
+            }
             let frequency = frequency.get(&r.word).copied().unwrap_or(0.0);
-            let quality = score_word_quality(&r.word, &r.defs, frequency);
-            Scored {
+            let quality = score_word_quality(&r.word, &safe_defs, frequency);
+            Some(Scored {
                 word: r.word,
-                defs: r.defs,
+                defs: safe_defs,
                 frequency,
                 quality,
-            }
+            })
         })
         .filter(|s| s.quality >= 3)
         .collect();
@@ -273,14 +319,17 @@ pub fn build_dictionary(
             quality: s.quality,
         })
         .collect();
-    let topic_scores = embed::score_candidates(topic, candidates, emit)?;
+    let raw_scores = embed::score_candidates(topic, candidates, emit)?;
+    let topic_scores = normalize_relevance(raw_scores);
 
-    // top 800 topic words
+    // The theme vocabulary: the most relevant words, and only clearly relevant
+    // ones (a narrow topic has fewer than THEME_WORDS good matches).
     let mut by_topic: Vec<(&String, f64)> = topic_scores.iter().map(|(w, s)| (w, *s)).collect();
     by_topic.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     let topic_words: HashSet<String> = by_topic
         .iter()
-        .take(800)
+        .take(THEME_WORDS)
+        .filter(|(_, s)| *s >= 0.5)
         .map(|(w, _)| (*w).clone())
         .collect();
 
@@ -292,9 +341,11 @@ pub fn build_dictionary(
         .collect();
     let clue_by_word: HashMap<String, String> = scored
         .iter()
-        .map(|s| {
-            let gloss = s.defs.first().map(|d| d.gloss.as_str()).unwrap_or(&s.word);
-            (s.word.clone(), clean_clue(gloss))
+        .filter_map(|s| {
+            s.defs
+                .iter()
+                .find(|d| !safety::blocked_gloss(&d.gloss))
+                .map(|d| (s.word.clone(), clean_clue(&d.gloss)))
         })
         .collect();
     let dictionary_set: HashSet<String> = scored.iter().map(|s| s.word.clone()).collect();
@@ -343,4 +394,21 @@ pub fn build_dictionary(
         by_letter,
         by_length,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relevance_is_normalized_median_zero_top_one() {
+        let raw: HashMap<String, f64> = (0..100)
+            .map(|i| (format!("W{i}"), i as f64 / 100.0))
+            .collect();
+        let n = normalize_relevance(raw);
+        assert_eq!(n["W0"], 0.0);
+        assert_eq!(n["W50"], 0.0);
+        assert_eq!(n["W99"], 1.0);
+        assert!((n["W74"] - 24.0 / 48.0).abs() < 1e-9);
+    }
 }

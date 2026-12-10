@@ -48,8 +48,10 @@ spec:
                   value: {{ .Values.environment | quote }}
                 - name: SEED_GAMES_COUNT
                   value: {{ .Values.gameSeed.count | quote }}
+                {{- with .Values.gameSeed.topics }}
                 - name: SEED_GAMES_TOPICS
-                  value: {{ .Values.gameSeed.topics | quote }}
+                  value: {{ . | quote }}
+                {{- end }}
                 - name: DATABASE_URL
                   valueFrom:
                     secretKeyRef:

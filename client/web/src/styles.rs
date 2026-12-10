@@ -18,6 +18,10 @@ pub const DESIGN: &str = r#"
 @import url('https://fonts.googleapis.com/css2?family=Inconsolata:wght@400;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&display=swap');
 
 :root {
+  /* panel-kit's touch-target floor (its default is WCAG AA's 24px); every
+     panel-kit control that honours it (dock chips, table filters) meets the
+     app's 44px. */
+  --hit-min: 44px;
   --bg-app: #121212;
   --bg-card: #18181b;
   --bg-cell-empty: #09090b;
@@ -29,7 +33,11 @@ pub const DESIGN: &str = r#"
   --pastel-red: #ff8c8c;
   --pastel-green: #a8e6cf;
   --pastel-yellow: #feea99;
+  /* Panel lights are status colors, not a separate accent set: secondary
+     (maximize) is red, tertiary (minimize) is green, primary stays yellow. */
   --color-primary: var(--pastel-yellow);
+  --color-secondary: var(--pastel-red);
+  --color-tertiary: var(--pastel-green);
   --color-success: var(--pastel-green);
   --color-warning: var(--pastel-yellow);
   --color-error: var(--pastel-red);
@@ -77,7 +85,7 @@ pub const DESIGN: &str = r#"
   --font-sans: 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 
   /* Type scale (rem) + weights are numeric. The values are RENDERED px at the
-     13px root panel-kit sets on <html> (see the 44px note on .app-btn below:
+     13px root panel-kit sets on <html> (see the 44px note on .pk-btn below:
      every rem in the app resolves against 13px): .85rem=11, .95rem=12.4,
      1rem=13, 1.08rem=14, 1.25rem=16.25, 1.5rem=19.5, 2rem=26.
      THE FLOOR IS LOAD-BEARING. The old ladder rendered its three smallest
@@ -121,7 +129,7 @@ pub const DESIGN: &str = r#"
   --bg-cell-empty: #dcdce0;  /* recessed: input fills, blocked cells, tracks */
   --bg-cell-letter: #ffffff; /* raised: filled crossword cell, row hover, badge */
   --text-primary: #18181b;   /* 16.6:1 on --bg-card */
-  /* was #71717a — 4.40:1 on a card, i.e. below AA for body text, the .app-btn
+  /* was #71717a — 4.40:1 on a card, i.e. below AA for body text, the .pk-btn
      label and every panel-kit --dim consumer. #52525b restores the ~7.2:1 that
      dark mode's secondary text already had. */
   --text-secondary: #52525b;
@@ -137,6 +145,18 @@ pub const DESIGN: &str = r#"
   --pastel-red: #b02a20;
   --pastel-green: #0d6a4e;
   --pastel-yellow: #775600;
+  /* Panel lights ride the status pastels (--color-secondary red,
+     --color-tertiary green), so they darken with them. */
+  /* Co-op presence rings on the board: the dark palette's pale rings measured
+     1.2–1.5:1 on the light board — a teammate's ring was effectively
+     invisible. All four land ≥4.3:1 here, hue-distinct from each other and
+     from the darkened pastel-yellow. */
+  --presence-1: #2e7d5b;
+  --presence-2: #3a6ea8;
+  --presence-3: #6a4e9e;
+  --presence-4: #b04a80;
+  /* was #d97706 — 2.98:1, a hair under the 3:1 a UI mark needs. */
+  --podium-bronze: #b45309;
   /* Ink on a pastel fill inverts along with the pastels — white, ≥5.1:1 against
      every fill above and against both podium metals. Every call site pairs it
      with a solid --pastel or --color fill, never a color-mix tint, so the flip
@@ -174,21 +194,37 @@ pub const DESIGN: &str = r#"
   --presence-4: #a8386b;
 }
 
-/* Map ALL of panel-kit's theme variables onto the app tokens so the panel
-   chrome (surface, title bars, borders, badges, inverse chips) flips with the
-   theme too. Anything left unmapped keeps panel-kit's dark default and breaks
-   light mode. The fixed accent lights (--blue/--yellow/--pink/--red/--green)
-   are intentionally left as panel-kit's — they read on both themes. */
+/* Map panel-kit's theme roles onto the app tokens so the panel chrome (surface,
+   title bars, borders, badges, inverse chips, focus ring) flips with the theme
+   too. Anything left unmapped keeps panel-kit's dark default — which, after
+   panel-kit 1.2 renamed every slot from short names to role names, was every
+   one of them: the app palette stopped reaching the chrome and every panel fell
+   back to near-black while the board kept its own tokens.
+
+   The role names are the contract now. The legacy shorts below stay only
+   because app components still spell them. --blue/--yellow/--pink/--red/--green
+   are gone upstream: the traffic lights read --color-primary/secondary/tertiary,
+   which the app already defines for its own accent system. */
 :root {
-  --bg: var(--bg-app);          /* workspace background, behind panels */
-  --panel: var(--bg-card);      /* panel surface + title bar */
-  --fg: var(--text-primary);
-  --dim: var(--text-secondary);
-  --line: var(--border-app);
-  --line2: var(--border-hover);
+  --color-background: var(--bg-app);          /* workspace, behind panels */
+  --color-surface: var(--bg-card);            /* panel surface + title bar */
+  --color-text: var(--text-primary);
+  --color-text-muted: var(--text-secondary);
+  --color-divider: var(--border-app);
+  --color-border: var(--border-hover);
+  --color-inverse-background: var(--text-primary);
+  --color-inverse-text: var(--bg-app);
+  --color-focus-ring: var(--text-primary);
+  /* Legacy shorts, still spelled by app components. */
+  --bg: var(--color-background);
+  --panel: var(--color-surface);
+  --fg: var(--color-text);
+  --dim: var(--color-text-muted);
+  --line: var(--color-divider);
+  --line2: var(--color-border);
   --accent: var(--color-primary);
-  --inv-bg: var(--text-primary); /* inverse chip: contrasts the surface */
-  --inv-fg: var(--bg-app);
+  --inv-bg: var(--color-inverse-background);
+  --inv-fg: var(--color-inverse-text);
   --badge-bg: var(--bg-cell-letter);
   --badge-fg: var(--text-primary);
   --badge-c: var(--text-secondary);
@@ -233,43 +269,41 @@ a { color: inherit; text-decoration: none; }
    (3.20:1 light, which is why this read as a dark-only bug). --text-secondary is
    6.9:1 dark / 7.2:1 light — the same token the boot card's .boot-btn uses, and
    the one the light palette already picked over #71717a for the label. */
-.app-btn { font-family: var(--font-sans); padding: .5rem .9rem; min-height: 44px; font-size: var(--fs-md);
-  font-weight: 600; border: 1px solid var(--text-secondary); border-radius: 0; background-color: var(--bg-card);
-  color: var(--text-secondary); transition: all .15s ease; cursor: pointer;
-  /* min-height alone does not centre anything: the box is 44px but the label
-     lays out at the top, so every pixel of slack collects BELOW the text.
-     Measured on "Sign in": 8.5px above the glyphs, 21.5px below — 13px of
-     dead space under the label. Centring is what makes the min-height read
-     as a button rather than as padding. */
-  display: inline-flex; align-items: center; justify-content: center; }
-/* Hover brightens to --text-primary (15:1 dark / 16.6:1 light), not to
-   --border-hover, which is 1.6:1 on the dark card: the old hover rule quietly
-   dropped the boundary below 3:1 in the very state the pointer is on. */
-.app-btn:hover { color: var(--text-primary); border-color: var(--text-primary); }
-.app-btn:disabled { opacity: .5; cursor: not-allowed; }
-/* `.app-btn:hover` is (0,2,0) and would otherwise beat this (0,1,0), so the
-   accent used to vanish under the pointer — the `.section-tab-active` idiom
-   below, one line up, for the same reason. */
-.app-btn-active, .app-btn-active:hover { color: var(--text-primary); border-color: var(--color-primary); }
-/* The house ring (panel-kit ships `.ws-root :focus-visible`, which cannot reach
-   an .app-btn rendered outside a workspace — the post-mount error panel is a
-   SIBLING of .ws-root under main.app-main, so it fell back to the UA ring). */
-.app-btn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+/* panel-kit's Button (`.pk-btn`, also on button-styled links) at the house
+   target: 44px tall with the label centred (panel-kit ships an 11px, 1px-padded
+   control). 44px, not 2.75rem: panel-kit sets a 13px root, so rems undershoot.
+   Hover brightens to --text-primary (15:1 dark / 16.6:1 light). */
+.pk-btn { min-height: 44px; padding: .5rem .9rem; font-size: var(--fs-md);
+  display: inline-flex; align-items: center; justify-content: center; gap: .375rem;
+  color: var(--text-secondary); border-color: var(--text-secondary); text-decoration: none; }
+.pk-btn:hover { color: var(--text-primary); border-color: var(--text-primary); background: var(--bg-card); }
+.pk-btn:disabled { opacity: .5; cursor: not-allowed; }
+/* The primary action: accent edge. (0,2,0) so hover cannot drop it. */
+.pk-btn.primary, .pk-btn.primary:hover { color: var(--text-primary); border-color: var(--color-primary); }
+/* The house ring: panel-kit's ring only applies inside a workspace. */
+.pk-btn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 /* 44px, not 2.75rem: the boot card's .boot-btn measures 44.0px because it renders
    BEFORE panel-kit exists, when the root is still 16px. panel-kit's
    `body, html, #main` rule sets font-size:13px on <html>, so every rem in the app
    resolves against 13px and 2.75rem is 35.75px here — the delta's arithmetic
    assumed the pre-boot root. Measured in Chromium: 2.75rem -> 35.75px, 44px ->
-   44.0px. This is a house-atom change: every .app-btn in the app grows, including
+   44.0px. This is a house-atom change: every .pk-btn in the app grows, including
    the header's theme toggle / Sign in / Sign out / Resume and the confirm modal. */
 /* 1.25rem = 16.25px at the 13px root — above 16px ON PURPOSE: iOS Safari
    force-zooms the viewport when a focused input's text is under 16px, which
    breaks the form layout exactly when the user tries to type. Buttons don't
-   zoom, so the 44px .app-btn keeps --fs-md; only inputs pay this. */
-.app-input { background-color: var(--bg-cell-empty); color: var(--text-primary); border: 1px solid var(--border-app);
-  border-radius: 0; outline: none; padding: .4rem .6rem; font-size: var(--fs-lg);
+   zoom, so the 44px .pk-btn keeps --fs-md; only inputs pay this. */
+/* panel-kit's input and select primitives at the house size: the 16px+ font
+   (iOS zoom, above), the recessed fill, and panel-kit's own 2px focus ring. */
+.pk-input, .pk-select { background-color: var(--bg-cell-empty); color: var(--text-primary); border: 1px solid var(--border-app);
+  border-radius: 0; padding: .4rem .6rem; font-size: var(--fs-lg); min-height: 44px;
   transition: border-color .15s ease; }
-.app-input:focus { border-color: var(--color-primary); }
+.pk-input:focus, .pk-select:focus { border-color: var(--color-primary); }
+/* Stopgap until ocasazza/panel-kit#52 ships: panel-kit 2.3.0 leaves the
+   DataTable quick filter at 22px (its --hit-min rule landed on an unused
+   selector). Delete this rule with the bump past 2.3.0; the layout check
+   keeps it at 44px either way. */
+.pk-dt-quick input { min-height: var(--hit-min); }
 /* The UA placeholder measured 4.3:1 on --bg-cell-empty (#757575 on #09090b in
    Chromium) — below the 4.5:1 text floor. --text-secondary is the dimmest
    token that clears it in BOTH themes (6.91:1 dark / 5.65:1 on the recessed
@@ -277,7 +311,11 @@ a { color: inherit; text-decoration: none; }
    value" look: every auth field pairs it with a visible label, so the value
    needs no placeholder-based disambiguation. `opacity: 1` stops the UA
    applying its own extra fade on top of the token. */
-.app-input::placeholder { color: var(--text-secondary); opacity: 1; }
+.pk-input::placeholder { color: var(--text-secondary); opacity: 1; }
+/* A <select> keeps the .pk-input box. panel-kit's .pk-select drops the UA
+   appearance (the platform's own popup-button chrome painted over the box)
+   and draws the chevron, which needs this room on the right. */
+select.pk-select { padding-right: 1.75rem; }
 
 /* ── Touch-target expansion (WCAG 2.5.5 / 2.5.8) ────────────────────────────
    Some controls must stay VISUALLY small — a BETA chip, a ✕, a direction
@@ -292,6 +330,31 @@ a { color: inherit; text-decoration: none; }
 }
 .tap-44::after { width: max(100%, 44px); height: max(100%, 44px); }
 .tap-24::after { width: max(100%, 24px); height: max(100%, 24px); }
+
+/* ── Panel chrome: traffic lights ───────────────────────────────────────────
+   panel-kit ships the three dots as 12px circles with a 24px pointer target
+   and a 6px gap. The geometry is wrong twice over: the buttons sit 18px apart,
+   so each target overlaps its neighbour by 6px and the later sibling wins the
+   overlap — aiming at the blue dot's left half pressed minimise. And a 24px
+   target is 2px taller than the 22px header, so its bottom edge hangs over the
+   board and swallows board clicks.
+
+   Fixed by giving every light its own box, clamped to the header. The dots keep
+   their size and colour; they sit 24px apart instead of 18px, which is the
+   honest cost of targets that cannot overlap. Because the dot is centred in its
+   wider box, the first one started 6px further from the panel edge than
+   panel-kit puts it (15px instead of 9px), so the cluster is pulled back by half
+   the added width: the edge gap is upstream's again, and the dots stay evenly
+   spaced.
+
+   Focus was the other half. The only affordance panel-kit ships is a
+   zero-offset halo of the dot's own colour: decoration rather than a focus
+   indicator, and colour-only. Keyboard focus gets the app's ring; the halo
+   stays as hover feedback. */
+.panel-head .lights { gap: 0; margin-inline-start: calc((24px - 12px) / -2); }
+.panel-head .light { width: 24px; height: 22px; flex: 0 0 24px; }
+.panel-head .light::before { width: 100%; height: 100%; }
+.panel-head .light:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 
 /* ── Post-mount render-error panel (PageErrorPanel, main.rs) ─────────────────
    Atoms rather than five inline `style` attributes: the panel is the one place
@@ -362,22 +425,9 @@ a { color: inherit; text-decoration: none; }
   font-variant-numeric: tabular-nums; line-height: 1.1; }
 .stat-tile-sub { font-size: var(--fs-2xs); }
 
-.section-tabs { display: flex; border: 1px solid var(--border-app); width: fit-content; max-width: 100%; }
-.section-tab { padding: .4rem .8rem; background: var(--bg-card); color: var(--text-secondary); position: relative;
-  border: none; cursor: pointer; font-family: var(--mono, monospace); font-size: var(--fs-2xs);
-  text-transform: uppercase; letter-spacing: .05em; transition: color .15s ease, background .15s ease; }
-.section-tab:hover { color: var(--text-primary); }
-.section-tab + .section-tab { border-left: 1px solid var(--border-app); }
-/* The strip stays visually compact; each tab's clickable area is 44px tall.
-   The strip is one row at the top of its panel, so the expanded boxes reach
-   into panel padding, never into another control. */
-.section-tab::after { content: ""; position: absolute; left: 50%; top: 50%;
-  transform: translate(-50%, -50%); width: max(100%, 44px); height: max(100%, 44px); }
-/* Active tab is a selection fill, not an accent fill — same reason as
-   .cw-focused: its meaning is "brighter than its siblings", so it takes
-   --fill-yellow/--fill-ink rather than the pastel, which inverts in light. */
-.section-tab-active, .section-tab-active:hover { background: var(--fill-yellow); color: var(--fill-ink); }
-@media (max-width: 760px) { .section-tabs { width: 100%; display: flex; } .section-tab { flex: 1 1 0; } }
+/* Section switchers: a row of panel-kit Buttons (`pressed` marks the open one). */
+.section-tabs { display: flex; gap: .25rem; flex-wrap: wrap; }
+@media (max-width: 760px) { .section-tabs > .pk-btn { flex: 1 1 0; } }
 
 .rank-badge { width: 2rem; height: 2rem; border: 1px solid; font-weight: 700;
   display: inline-flex; align-items: center; justify-content: center;
@@ -424,16 +474,15 @@ a { color: inherit; text-decoration: none; }
    the app's 20 animated surfaces still moving. `!important` is the correct
    tool: a user preference must outrank component styling, and it is already
    the established mechanism in this codebase (generation_progress.rs:327).
-   The four selectors whose CSS is in this same file (body, .app-btn,
-   .app-input, .section-tab) do not strictly need it, but it is applied
+   The four selectors whose CSS is in this same file (body, .pk-btn,
+   .pk-input) do not strictly need it, but it is applied
    uniformly so the block has one rule rather than two. */
 @media (prefers-reduced-motion: reduce) {
   /* Transitions → instant. The end state is unchanged; only the
      interpolation goes. `body` is the theme-toggle cross-fade. */
   body,
-  .app-btn,
-  .app-input,
-  .section-tab,
+  .pk-btn,
+  .pk-input,
   .site-header .navlink,
   .game-row,
   .games-continue-card,
@@ -554,7 +603,7 @@ a { color: inherit; text-decoration: none; }
   display: flex; flex-direction: column; gap: .75rem; }
 /* The card border stays .app-card's --border-app (1.19:1 dark). That is the
    app-wide boundary, not a control: the card is a decorative box and the text
-   inside carries the meaning. The controls inside (the .app-btn recovery link)
+   inside carries the meaning. The controls inside (the .pk-btn recovery link)
    are a different story and get --text-secondary. */
 /* `--text-primary` explicitly, not inherited: `body` cross-fades `color` over
    .15s (styles.rs:213), so an inherited title is mid-transition for the first
@@ -579,3 +628,184 @@ a { color: inherit; text-decoration: none; }
 .error { color: var(--color-error); }
 .success { color: var(--color-success); }
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    // --- the contrast gate ----------------------------------------------------
+    //
+    // The palette's job is legibility, so the gate reads the shipped CSS and
+    // asserts WCAG ratios on the pairs each token actually lands on: pastels
+    // carry text (4.5:1), presence rings / podium metals / panel lights are UI
+    // marks (3:1). Section-aware: `.light-mode` re-declares the tokens it
+    // darkens, and the gate fails if a re-declaration is missing (the
+    // light-mode "invisible ring" bug was exactly a missing flip).
+
+    /// The `body` of one top-level CSS rule (`section` = its selector's head),
+    /// found by brace matching from the selector.
+    fn rule_block(css: &str, selector: &str) -> String {
+        let start = css
+            .find(selector)
+            .unwrap_or_else(|| panic!("{selector} block missing from DESIGN"));
+        let open = css[start..].find('{').expect("selector has no body") + start;
+        let mut depth = 0;
+        for (i, c) in css[open..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return css[open + 1..open + i].to_string();
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("{selector} block never closes");
+    }
+
+    /// CSS with `/* ... */` comments removed (replaced by a space so
+    /// neighboring tokens stay separated).
+    fn strip_comments(css: &str) -> String {
+        let bytes = css.as_bytes();
+        let mut clean = String::with_capacity(css.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+                clean.push(' ');
+            } else {
+                let ch = css[i..].chars().next().expect("char boundary holds");
+                clean.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+        clean
+    }
+
+    /// `--name: value` pairs declared directly in one rule body. Comments come
+    /// out first — they document every declaration here, and a declaration
+    /// preceded by a comment would otherwise parse its NAME as comment text.
+    fn vars(block: &str) -> HashMap<String, String> {
+        let clean = strip_comments(block);
+        let mut map = HashMap::new();
+        for line in clean.split(';') {
+            let line = line.trim();
+            if let Some((name, value)) = line.split_once(':') {
+                let name = name.trim();
+                if name.starts_with("--") {
+                    map.insert(name.to_string(), value.trim().to_string());
+                }
+            }
+        }
+        map
+    }
+
+    /// Follow `var(--x)` chains down to a literal.
+    fn resolve(map: &HashMap<String, String>, name: &str) -> String {
+        let mut value = map.get(name).cloned().unwrap_or_default();
+        for _ in 0..6 {
+            let inner = value.trim_start_matches("var(").trim_end_matches(')');
+            if inner == value || !value.starts_with("var(") {
+                break;
+            }
+            match map.get(inner.trim()) {
+                Some(v) => value = v.clone(),
+                None => panic!("{name} resolves to unknown var {inner}"),
+            }
+        }
+        assert!(
+            value.starts_with('#'),
+            "{name} is not a literal hex: {value}"
+        );
+        value.trim_start_matches('#').to_string()
+    }
+
+    fn luminance(hex: &str) -> f64 {
+        let (r, g, b) = (
+            u8::from_str_radix(&hex[0..2], 16).unwrap(),
+            u8::from_str_radix(&hex[2..4], 16).unwrap(),
+            u8::from_str_radix(&hex[4..6], 16).unwrap(),
+        );
+        let channel = |c: u8| {
+            let c = c as f64 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+    }
+
+    /// WCAG 2.x contrast ratio between two hex colors.
+    fn contrast(a: &str, b: &str) -> f64 {
+        let (la, lb) = (luminance(a), luminance(b));
+        let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    fn assert_ratio(section: &HashMap<String, String>, var: &str, against: &str, need: f64) {
+        let fg = resolve(section, var);
+        let bg = resolve(section, against);
+        let ratio = contrast(&fg, &bg);
+        assert!(
+            ratio >= need,
+            "{var} ({fg}) on {against} ({bg}) is {ratio:.2}:1, below {need}:1"
+        );
+    }
+
+    #[test]
+    fn dark_palette_meets_its_contrast_duties() {
+        let root = vars(&rule_block(DESIGN, ":root"));
+        for pastel in ["--pastel-red", "--pastel-green", "--pastel-yellow"] {
+            assert_ratio(&root, pastel, "--bg-card", 4.5);
+        }
+        for ring in [
+            "--presence-1",
+            "--presence-2",
+            "--presence-3",
+            "--presence-4",
+        ] {
+            assert_ratio(&root, ring, "--bg-app", 3.0);
+        }
+        assert_ratio(&root, "--podium-bronze", "--bg-card", 3.0);
+    }
+
+    #[test]
+    fn light_palette_meets_its_contrast_duties() {
+        let light = vars(&rule_block(DESIGN, ".light-mode"));
+        for pastel in ["--pastel-red", "--pastel-green", "--pastel-yellow"] {
+            assert_ratio(&light, pastel, "--bg-card", 4.5);
+        }
+        for ring in [
+            "--presence-1",
+            "--presence-2",
+            "--presence-3",
+            "--presence-4",
+        ] {
+            assert_ratio(&light, ring, "--bg-app", 3.0);
+        }
+        assert_ratio(&light, "--podium-bronze", "--bg-card", 3.0);
+        assert_ratio(&light, "--text-primary", "--bg-card", 4.5);
+        assert_ratio(&light, "--text-secondary", "--bg-card", 4.5);
+        assert_ratio(&light, "--border-app", "--bg-card", 3.0);
+    }
+
+    /// The panel lights are the red/green status pastels, not a separate
+    /// accent set: without the remap panel-kit's saturated `#ff5fc3`/`#ffbd2e`
+    /// fallbacks return. Pink/peach tokens must not exist.
+    #[test]
+    fn panel_lights_are_status_red_and_green() {
+        let root = rule_block(DESIGN, ":root");
+        assert!(root.contains("--color-secondary: var(--pastel-red)"));
+        assert!(root.contains("--color-tertiary: var(--pastel-green)"));
+        assert!(!DESIGN.contains("pastel-pink") && !DESIGN.contains("pastel-peach"));
+    }
+}

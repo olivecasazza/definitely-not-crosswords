@@ -90,76 +90,13 @@ jobs:
             sleep 20
           done
           echo "::error::staging unreachable for 5m before the nightly run"; exit 1
-      # DEF-152: a green Playwright run proves the browsers reached ONE PoP; it
-      # does NOT prove the content-hashed bundle is 200 everywhere. A poisoned
-      # edge entry (a cached 404) leaves `/` green while the front door is blank
-      # for every visitor whose PoP holds the bad object. So before the specs,
-      # probe the ACTUAL served artifact: parse the content-hash out of the live
-      # index.html and require a 200 on that exact URL from THIS runner. A fresh
-      # content-hash can never be a pre-existing cache HIT, so a poisoned entry
-      # fails here the moment it appears, instead of looking healthy for hours.
-      - name: Verify the served bundle artifact is 200 (not just `/`)
-        run: |
-          index="$(curl -fsS --max-time 30 "$E2E_BASE_URL/")"
-          # Anchor on the hash's actual shape, not "whatever precedes .js".
-          # The served shell carries the boot card's own CSS comment, which
-          # documents a failure message with the literal text
-          # `https://host/_assets/<64-hex>/crossword-web.js?r=<ms>` — and it sits
-          # in <head>, ABOVE the real <script> tag. The old `/[^"]*/` pattern
-          # matched that comment first, so the probe requested a URL that has
-          # never existed and reported a 404 as a poisoned edge entry. The bundle
-          # hash is `sha256sum | cut -c1-16` (client/flake.nix), i.e. exactly 16
-          # lowercase hex chars, so match that and nothing else.
-          glue="$(printf '%s' "$index" | grep -o '/_assets/[0-9a-f]\{16\}/crossword-web\.js' | head -1 || true)"
-          if [ -z "$glue" ]; then
-            echo "::error::no /_assets/<16-hex>/crossword-web.js in $E2E_BASE_URL/ — bundle layout changed; update this check"
-            exit 1
-          fi
-          probe_artifact_url() {
-            url="$1"
-            samples="$2"
-            label="$3"
-            ok=0
-            http_bad=0
-            transport_bad=0
-            codes=""
-            transport_errors=""
-            for i in $(seq 1 "$samples"); do
-              err_file="$(mktemp)"
-              rc=0
-              code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 "$url" 2>"$err_file")" || rc=$?
-              err="$(<"$err_file")"
-              rm -f "$err_file"
-              if [ "$rc" -ne 0 ] || [ "$code" = "000" ]; then
-                transport_bad=$((transport_bad + 1))
-                transport_errors="$transport_errors sample $i: curl exit $rc http $code${err:+ ($err)};"
-                continue
-              fi
-              codes="$codes$code "
-              if [ "$code" = "200" ]; then
-                ok=$((ok + 1))
-              else
-                http_bad=$((http_bad + 1))
-              fi
-            done
-            if [ "$http_bad" -gt 0 ]; then
-              echo "::error::$label artifact $url returned HTTP non-200 in $http_bad/$samples completed samples [$codes] — possible poisoned edge cache entry / blank front door for those visitors"
-              [ "$transport_bad" -gt 0 ] && echo "::warning::$label artifact $url also had transport errors in $transport_bad/$samples samples:$transport_errors"
-              exit 1
-            fi
-            if [ "$ok" -eq 0 ]; then
-              echo "::error::$label artifact $url had only transport errors in $transport_bad/$samples samples:$transport_errors"
-              exit 1
-            fi
-            if [ "$transport_bad" -gt 0 ]; then
-              echo "::warning::$label artifact $url had transport errors in $transport_bad/$samples samples after retries:$transport_errors"
-            fi
-            echo "ok  $url -> 200 on $ok/$samples completed samples"
-          }
-          wasm_url="$E2E_BASE_URL$(dirname "$glue")/crossword-web_bg.wasm"
-          for url in "$E2E_BASE_URL$glue" "$wasm_url"; do
-            probe_artifact_url "$url" 3 staging
-          done
+      # DEF-152/#394: a green Playwright run proves the browsers reached ONE
+      # PoP; it does not prove every bundle file is 200 everywhere, nor that a
+      # missing one stays uncached. Before the specs, check the served bundle
+      # from this runner: every imported module, browser headers, 3 samples,
+      # and `no-store` on a missing asset (scripts/check-served-bundle.sh).
+      - name: Verify every bundle file is served
+        run: scripts/check-served-bundle.sh "$E2E_BASE_URL" 3
       - name: Install deps
         working-directory: e2e
         run: npm ci
@@ -522,37 +459,18 @@ jobs:
             probe_artifact_url "$url" 10 production
           done
 
-      # The probe above says "is production blank right now". This says "can it
-      # get blank again", and it is the check whose absence let the trap re-arm.
-      #
-      # The root cause (DEF-140/145/152/158) was that the origin stamped
-      # `immutable, max-age=31536000` on its OWN 404s, so a transiently-missing
-      # asset during a deploy became a 1-year pinned edge object. #122 fixed that
-      # with CacheControlOnOkLayer — on main, and on staging, and NOT on
-      # production. Measured against a never-before-requested hash:
-      #
-      #   staging    404 -> cache-control: max-age=14400                             (fixed)
-      #   production 404 -> cache-control: public, max-age=31536000, immutable      (armed)
-      #
-      # A fresh random hash cannot be a cache HIT, so this reads the ORIGIN's
-      # headers directly. If the `immutable` directive ever comes back on a
-      # non-200, the trap is re-armed and this goes red before a visitor does.
-      - name: Production origin must not cache 404s immutably
+      # The probe above says "is production blank right now" for the glue and
+      # wasm. This covers every module the glue imports and "can it get blank
+      # again": the origin must answer a missing asset with `no-store`, or the
+      # edge caches the 404 through a rollout (DEF-140/145/152, #394).
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: scripts
+      - name: Every bundle file is served; missing assets are not cached
         env:
           PROD_URL: ${{ inputs.prod_url || 'https://crosswords.casazza.io' }}
-        # Explicit bash, same reason as the probe above.
-        shell: bash
-        run: |
-          set -uo pipefail
-          probe="/_assets/$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')/crossword-web.js"
-          hdrs="$(curl -sS -D - -o /dev/null --max-time 60 "$PROD_URL$probe" 2>&1 || true)"
-          echo "probe: $PROD_URL$probe"
-          printf '%s\n' "$hdrs" | grep -i -E '^(HTTP/|cache-control|cf-cache-status)' || true
-          if printf '%s' "$hdrs" | grep -qi '^cache-control:.*immutable'; then
-            echo "::error::production stamps 'immutable' on a 404 for a never-cached hash — a transient miss will be pinned at the edge for a year (DEF-152 criterion 3 is not live here)"
-            exit 1
-          fi
-          echo "ok  production 404 carries no immutable directive — misses stay revalidatable"
+        run: scripts/check-served-bundle.sh "$PROD_URL" 10
       - name: Alert Discord on production artifact failure
         if: failure()
         env:

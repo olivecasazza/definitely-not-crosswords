@@ -286,16 +286,16 @@ fn jobs_table(jobs: Vec<JobRow>, loading: bool, any_loaded: bool) -> Element {
     let columns = vec![
         DataColumnSpec::new("status", "Status")
             .enumerated()
-            .width(crate::components::ui::fit_width("Status", 13)),
+            .width("13ch"),
         DataColumnSpec::new("topic", "Topic"),
         DataColumnSpec::new("grid", "Grid")
             .align(Align::Right)
             .narrow()
-            .width(crate::components::ui::fit_width("Grid", 8)),
+            .width("8ch"),
         DataColumnSpec::new("game", "Game"),
         DataColumnSpec::new("created", "Created")
             .narrow()
-            .width(crate::components::ui::fit_width("Created", 22)),
+            .width("22ch"),
     ];
     let grids: Vec<String> = jobs
         .iter()
@@ -1465,10 +1465,10 @@ pub fn AdminIndex() -> Element {
                             let columns = vec![
                                 DataColumnSpec::new("user", "User"),
                                 DataColumnSpec::new("username", "Username").narrow(),
-                                DataColumnSpec::new("verified", "Verified").enumerated().narrow().width(crate::components::ui::fit_width("Verified", 12)),
-                                DataColumnSpec::new("joined", "Joined").narrow().width(crate::components::ui::fit_width("Joined", 15)),
-                                DataColumnSpec::new("role", "Role").enumerated().width(crate::components::ui::fit_width("Role", 15)),
-                                DataColumnSpec::new("vip", "VIP").enumerated().narrow().width(crate::components::ui::fit_width("VIP", 7)),
+                                DataColumnSpec::new("verified", "Verified").enumerated().narrow().width("12ch"),
+                                DataColumnSpec::new("joined", "Joined").narrow().width("15ch"),
+                                DataColumnSpec::new("role", "Role").enumerated().width("15ch"),
+                                DataColumnSpec::new("vip", "VIP").enumerated().narrow().width("7ch"),
                                 DataColumnSpec::new("caps", "Capabilities").narrow(),
                             ];
                             let names: Vec<String> = rows.iter().map(|u| {
@@ -1758,15 +1758,15 @@ pub fn AdminIndex() -> Element {
                         let mut columns = vec![
                             DataColumnSpec::new("code", "Code"),
                             DataColumnSpec::new("name", "Name").narrow(),
-                            DataColumnSpec::new("amount", "Amount").align(Align::Right).width(crate::components::ui::fit_width("Amount", 10)),
-                            DataColumnSpec::new("duration", "Duration").enumerated().narrow().width(crate::components::ui::fit_width("Duration", 12)),
-                            DataColumnSpec::new("redemptions", "Redemptions").number().narrow().width(crate::components::ui::fit_width("Redemptions", 16)),
-                            DataColumnSpec::new("expires", "Expires").narrow().width(crate::components::ui::fit_width("Expires", 14)),
-                            DataColumnSpec::new("test", "Test").enumerated().narrow().width(crate::components::ui::fit_width("Test", 8)),
-                            DataColumnSpec::new("status", "Status").enumerated().width(crate::components::ui::fit_width("Status", 11)),
+                            DataColumnSpec::new("amount", "Amount").align(Align::Right).width("10ch"),
+                            DataColumnSpec::new("duration", "Duration").enumerated().narrow().width("12ch"),
+                            DataColumnSpec::new("redemptions", "Redemptions").number().narrow().width("16ch"),
+                            DataColumnSpec::new("expires", "Expires").narrow().width("14ch"),
+                            DataColumnSpec::new("test", "Test").enumerated().narrow().width("8ch"),
+                            DataColumnSpec::new("status", "Status").enumerated().width("11ch"),
                         ];
                         if !mobile_ro {
-                            columns.push(DataColumnSpec::new("actions", "Actions").unsorted().unfiltered().width(crate::components::ui::fit_width("Actions", 24)));
+                            columns.push(DataColumnSpec::new("actions", "Actions").unsorted().unfiltered().width("24ch"));
                         }
                         let amounts: Vec<String> = rows.iter().map(format_amount).collect();
                         let expiries: Vec<String> = rows.iter().map(|d| format_expiry(&d.expires_at)).collect();
@@ -2068,10 +2068,6 @@ pub const ADMIN_CSS: &str = r#"
 .admin-body { display: flex; flex-direction: column; gap: 1.25rem; height: 100%; overflow-y: auto; padding: 1rem 1.25rem; }
 .admin-scroll { display: flex; flex-direction: column; padding: 1rem; height: 100%; overflow-y: auto; }
 .admin-fill { height: 100%; display: flex; flex-direction: column; overflow-y: auto; }
-/* A table fills its panel but never collapses: in a short tile (phones split
-   the workspace into 150px rows) it keeps 16rem and the panel scrolls, rather
-   than shrinking to 0 and letting its toolbar spill over the controls below. */
-.admin-fill > .pk-dt { flex: 1 0 16rem; }
 .admin-full { height: 100%; }
 .admin-head { display: flex; flex-direction: column; gap: .375rem; }
 .admin-head-b { display: flex; flex-direction: column; gap: .375rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border-app); }

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::ui::{fit_width, text_table, Col, ConfirmModal, Drawer};
+use crate::components::ui::{text_table, Col, ConfirmModal, Drawer};
 use crate::net;
 use crossword_core::fmt::format_date;
 
@@ -65,14 +65,14 @@ fn games_table(id: &str, games: Vec<ReviewGame>, open: EventHandler<String>) -> 
         DataColumnSpec::new("title", "Title"),
         DataColumnSpec::new("creator", "Creator")
             .narrow()
-            .width(fit_width("Creator", 24)),
+            .width("24ch"),
         DataColumnSpec::new("created", "Created")
             .narrow()
-            .width(fit_width("Created", 16)),
+            .width("16ch"),
         DataColumnSpec::new("words", "Words")
             .number()
             .align(Align::Right)
-            .width(fit_width("Words", 7)),
+            .width("7ch"),
     ];
     let creators: Vec<String> = games.iter().map(creator).collect();
     let dates: Vec<String> = games

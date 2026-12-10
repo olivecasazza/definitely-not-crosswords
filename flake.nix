@@ -171,6 +171,23 @@
             cargo-deny
             ;
 
+          # Hand-rolled controls where panel-kit has one (raw buttons, tables,
+          # unstyled inputs, Buttons whose class drops pk-btn, retired class
+          # names). Rules and the `// ui-lint: allow <reason>` escape hatch:
+          # scripts/check-ui-components.py.
+          ui-components =
+            pkgs.runCommand "ui-components"
+              {
+                nativeBuildInputs = [ pkgs.python3 ];
+                src = ./client/web/src;
+                script = ./scripts/check-ui-components.py;
+              }
+              ''
+                cp -r $src src
+                python3 $script src
+                touch $out
+              '';
+
           # The Helm chart: lint, render with defaults and with every optional
           # feature on (network policy, metrics, alerts), and unit-test the
           # alert rules with promtool (charts/tests/prometheusrule.test.yaml).

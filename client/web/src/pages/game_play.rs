@@ -12,6 +12,7 @@
 //! subscription only pushes into `actions`, so everything recomputes for free.
 //! Selection snapshots a mutable `game_action_data` (the in-progress word).
 
+use crate::components::ui;
 use crossword_core::game::{
     board_size as compute_board_size, board_state_from_actions, compute_answer_map, ActionType,
     Cell, Direction, GameAction, Question, QuestionWithAnswerMap,
@@ -20,7 +21,9 @@ use dioxus::prelude::*;
 use futures::channel::mpsc;
 use futures::StreamExt;
 use gloo_timers::future::{IntervalStream, TimeoutFuture};
+use panel_kit::badge::BadgeTone;
 use panel_kit::loading::ProgressBar;
+use panel_kit::widgets::button::Button;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -123,6 +126,23 @@ const REMOTE_COLORS: [&str; 4] = [
     "var(--presence-4)",
 ];
 
+/// `focused_index.set`, without the abort. dioxus's `set` unwraps the write
+/// guard, so a board click landing while another cursor write is still held
+/// (the focus driver's task mid-flight inside event dispatch) aborts the page:
+/// `AlreadyBorrowed`, every time a shared cell is picked in that window.
+/// A contended write defers to the task queue instead — the holder always
+/// drops before the task polls, so the cursor update still lands.
+fn set_cursor(mut cursor: Signal<Option<usize>>, value: Option<usize>) {
+    // Decide first, then act: the failed borrow is dropped before the write,
+    // and on a single-threaded queue nothing can re-contend in between.
+    let contended = cursor.try_write().is_err();
+    if contended {
+        spawn_local(async move { cursor.set(value) });
+    } else {
+        cursor.set(value);
+    }
+}
+
 /// Deterministic per-player color: remote players hash into the palette.
 fn player_color(user_id: &str, my_id: Option<&str>) -> String {
     if Some(user_id) == my_id {
@@ -138,6 +158,58 @@ fn direction_from_str(s: &str) -> Option<Direction> {
         "ACROSS" => Some(Direction::Across),
         "DOWN" => Some(Direction::Down),
         _ => None,
+    }
+}
+
+/// The letter a keystroke MEANT, given what the box held and what the browser
+/// composed. The single decision both input surfaces (inline editor and board)
+/// share, so "type a letter" cannot drift between them.
+///
+/// The browser does not hand us a keystroke — it hands us the box's composed
+/// value. With the caret before a prefilled char (the box keeps its letter
+/// until focus selects it, and a click can park the caret anywhere), a
+/// keystroke arrives as an INSERTION: `qS` against `S` means the player typed
+/// Q. Taking the last char would keep the OLD letter and swallow the
+/// keystroke; taking the first would break rapid typing (`qs` on an empty box
+/// means S — the advance already moved on). So: the char the box did not
+/// already hold, falling back to the last char on a pure retype.
+fn typed_char(prev: &str, raw: &str) -> String {
+    raw.chars()
+        .rev()
+        .find(|c| !prev.contains(*c))
+        .or_else(|| raw.chars().last())
+        .map(|c| c.to_ascii_uppercase().to_string())
+        .unwrap_or_default()
+}
+
+/// The next cursor after a letter write: the following box when a letter
+/// landed, nothing when the write cleared the box or the word ended (the
+/// cursor stays where it is for the rewrite).
+fn advance_after(index: usize, wrote: &str, len: usize) -> Option<usize> {
+    if !wrote.is_empty() && index + 1 < len {
+        Some(index + 1)
+    } else {
+        None
+    }
+}
+
+/// The letter write + auto-advance over one slots slice, shared by the inline
+/// editor and the board keystroke layer.
+fn write_letter_into(
+    slots: &mut [ActionSlot],
+    focused_index: Signal<Option<usize>>,
+    index: usize,
+    raw: String,
+) {
+    let val = typed_char(
+        slots.get(index).map(|s| s.state.as_str()).unwrap_or(""),
+        &raw,
+    );
+    if let Some(slot) = slots.get_mut(index) {
+        slot.state = val.clone();
+    }
+    if let Some(next) = advance_after(index, &val, slots.len()) {
+        set_cursor(focused_index, Some(next));
     }
 }
 
@@ -420,27 +492,6 @@ fn retains_presence(state: &net::ConnectionState) -> bool {
     )
 }
 
-/// Is every cell of `word` known to hold the right letter?
-///
-/// `verdicts` maps `cord -> is that cell right`, and a cell with no entry is
-/// *unknown*: an unknown cell makes the answer `false`, so a word is solved on
-/// positive evidence only. That is the whole point — the client cannot read the
-/// answer off its own letters, because DEF-243 moved the key to the server.
-///
-/// `word` is the snapshot of the open word taken when the guess was sent, not
-/// the live editor state: the player can select another clue mid-flight, and the
-/// reply belongs to the word it was asked about.
-///
-/// The reply covers `word` exactly. `build_action_batch` sends every slot of the
-/// open word and `addActions` returns one row per submitted action, so the
-/// verdicts for a guess are complete for that word and nothing else.
-fn word_solved(word: &[(i32, i32)], verdicts: &HashMap<(i32, i32), bool>) -> bool {
-    !word.is_empty()
-        && word
-            .iter()
-            .all(|c| verdicts.get(c).copied().unwrap_or(false))
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 enum PanelId {
     Board,
@@ -467,6 +518,9 @@ fn board_panel_height(board_width: f64, viewport_height: f64, margin: f64) -> f6
 }
 
 fn default_layout() -> Vec<panel_kit::PanelWin<PanelId>> {
+    if crate::workspace::is_compact_now() {
+        return crate::workspace::compact_defaults(PanelId::Board, &[PanelId::Clues]);
+    }
     let (vw, vh) = viewport();
     const M: f64 = 16.0; // workspace margin / inter-panel gap
     let left_w = (vw * 0.42).clamp(360.0, 900.0);
@@ -532,7 +586,7 @@ fn PlayStatusLoading() -> Element {
                 // error state's recovery row needs, so the card cannot resize
                 // when the state flips.
                 div { class: "gp-status-actions", aria_hidden: "true",
-                    Link { to: Route::Games {}, class: "app-btn", "Back to games" }
+                    Link { to: Route::Games {}, class: "pk-btn", "Back to games" }
                 }
             }
         }
@@ -570,10 +624,10 @@ fn PlayStatusError(message: String) -> Element {
                     p { class: "gp-status-detail", "{message}" }
                 }
                 div { class: "gp-status-actions",
-                    // `.app-btn`, whose border is --text-secondary (6.9:1 dark /
+                    // `.pk-btn`, whose border is --text-secondary (6.9:1 dark /
                     // 7.2:1 light) after the DEF-188 D1 fix — a control boundary
                     // needs 3:1 and --border-app is 1.19:1 on the dark card.
-                    Link { to: Route::Games {}, class: "app-btn", "Back to games" }
+                    Link { to: Route::Games {}, class: "pk-btn", "Back to games" }
                 }
             }
         }
@@ -592,7 +646,7 @@ pub fn GamePlay(id: String) -> Element {
     let mut selected = use_signal(|| Option::<QKey>::None);
     let mut selected_direction = use_signal(|| Option::<Direction>::Some(Direction::Across));
     let mut game_action_data = use_signal(Vec::<ActionSlot>::new);
-    let mut focused_index = use_signal(|| Option::<usize>::None);
+    let focused_index = use_signal(|| Option::<usize>::None);
     // Which surface owns DOM focus: the grid or the inline clue editor. Both
     // focus drivers key off `focused_index`, and both move that cursor, so
     // without this split an arrow press on the grid would yank focus into the
@@ -1055,7 +1109,37 @@ pub fn GamePlay(id: String) -> Element {
     });
     // Snapshot the in-progress word for a question, pre-filling current letters.
     let publish_for_select = publish_presence.clone();
+    // Submit the current word as a placeholder save (a draft). Write feedback,
+    // retry batch and the optimistic local letters live in `commit_actions` —
+    // shared with the guess path.
+    let id_for_save = id.clone();
+    let submit_placeholder = move || {
+        // Only persist letters the player actually changed. Saving the whole
+        // prefilled word would restamp every cell — including correct guesses
+        // — as a placeholder, hiding them behind placeholder styling.
+        let slots = placeholder_slots(game_action_data.peek().as_slice());
+        if slots.is_empty() {
+            return;
+        }
+        // commit_actions already merges the optimistic local letters. The id
+        // is cloned into a local: an `async move` block that borrows a
+        // capture moves it, which would make this closure FnOnce and break
+        // every caller that unselects twice.
+        let game_id = id_for_save.clone();
+        spawn_local(async move {
+            commit_actions(&game_id, &slots, false, actions, sync, failed_batch).await;
+        });
+    };
+    let save_draft_for_select = submit_placeholder.clone();
     let select_question = move |key: QKey| {
+        if *selected.peek() == Some(key) {
+            // Re-selecting the active word (clicking its row again, toggling
+            // the direction filter) keeps its draft and cursor.
+            return;
+        }
+        // Switching words persists the outgoing draft first: typed letters
+        // are placeholder saves, never something the next click throws away.
+        save_draft_for_select();
         let maps = answer_maps.peek();
         if let Some(m) = maps.iter().find(|m| qkey(&m.question) == key) {
             let slots: Vec<ActionSlot> = m
@@ -1080,31 +1164,9 @@ pub fn GamePlay(id: String) -> Element {
             game_action_data.set(slots);
             input_refs.set(vec![None; n]);
             selected.set(Some(key));
-            focused_index.set(Some(0));
+            set_cursor(focused_index, Some(0));
             publish_for_select(Some(key));
         }
-    };
-
-    // Submit the current word as a placeholder save (used by unselect).
-    // Write feedback, retry batch and the optimistic local letters live in
-    // `commit_actions` — shared with the guess path.
-    let id_for_save = id.clone();
-    let submit_placeholder = move || {
-        // Only persist letters the player actually changed. Saving the whole
-        // prefilled word would restamp every cell — including correct guesses
-        // — as a placeholder, hiding them behind placeholder styling.
-        let slots = placeholder_slots(game_action_data.peek().as_slice());
-        if slots.is_empty() {
-            return;
-        }
-        // commit_actions already merges the optimistic local letters. The id
-        // is cloned into a local: an `async move` block that borrows a
-        // capture moves it, which would make this closure FnOnce and break
-        // every caller that unselects twice.
-        let game_id = id_for_save.clone();
-        spawn_local(async move {
-            commit_actions(&game_id, &slots, false, actions, sync, failed_batch).await;
-        });
     };
 
     // Clear the active selection: drop the in-progress word and stop
@@ -1121,7 +1183,7 @@ pub fn GamePlay(id: String) -> Element {
         }
         selected.set(None);
         game_action_data.set(Vec::new());
-        focused_index.set(None);
+        set_cursor(focused_index, None);
         if was_selected {
             publish_for_clear(None);
         }
@@ -1130,44 +1192,13 @@ pub fn GamePlay(id: String) -> Element {
     let mut clear_for_unselect = clear_selection.clone();
     let unselect = move |_| clear_for_unselect(true);
 
-    // Click a board cell → select a covering question (current dir first).
-    let mut select_question_for_coords = select_question.clone();
-    let select_coordinates = move |x: i32, y: i32| {
-        let maps = answer_maps.peek();
-        let dir = *selected_direction.peek();
-        let covers =
-            |m: &QuestionWithAnswerMap| m.answer_map.iter().any(|c| c.cord_x == x && c.cord_y == y);
-        let found = maps
-            .iter()
-            .find(|m| dir.map(|d| m.question.direction == d).unwrap_or(false) && covers(m))
-            .or_else(|| maps.iter().find(|m| covers(m)));
-        if let Some(m) = found {
-            let key = qkey(&m.question);
-            select_question_for_coords(key);
-        }
-    };
-
     // --- draft letter write, shared by the inline editor and the board --------
-    // The single place a letter enters the local draft. Both the editor's
-    // `onchange` and a board keystroke go through it, so "type a letter" means
-    // the same thing (same casing, same advance) on either surface. Still a
-    // local draft: Guess is the only thing that commits.
+    // One host binding over the shared `write_letter_into` (same casing, same
+    // advance, same caret rule on either surface). Still a local draft: Guess
+    // is the only thing that commits.
     let write_letter_for_editor = move |index: usize, raw: String| {
-        let val = raw
-            .chars()
-            .last()
-            .map(|c| c.to_ascii_uppercase().to_string())
-            .unwrap_or_default();
-        {
-            let mut g = game_action_data.write();
-            if let Some(slot) = g.get_mut(index) {
-                slot.state = val.clone();
-            }
-        }
-        let len = game_action_data.peek().len();
-        if !val.is_empty() && index + 1 < len {
-            focused_index.set(Some(index + 1));
-        }
+        let mut g = game_action_data.write();
+        write_letter_into(&mut g, focused_index, index, raw);
     };
     let handle_letter_input = write_letter_for_editor.clone();
     let mut write_letter = write_letter_for_editor;
@@ -1180,8 +1211,9 @@ pub fn GamePlay(id: String) -> Element {
     // Three things this has to get right that a click does not:
     //
     //  1. The keyboard resolves a target cell to a `(clue, index)` pair with
-    //     `select_at`, NOT with `select_coordinates` — see there. A click is
-    //     allowed to land on the word start; an arrow press is not.
+    //     `select_at`, NOT with `select_coordinates` — see there. A click may
+    //     toggle the direction (second click on the cursor cell); an arrow
+    //     press never does.
     //  2. `select_question` always starts a word at index 0, so every path
     //     that crosses into another word re-points `focused_index` at the cell
     //     actually moved to.
@@ -1203,15 +1235,11 @@ pub fn GamePlay(id: String) -> Element {
         }
     };
 
-    // Coordinate -> (clue, index) resolver, used ONLY by the keyboard layer.
+    // Coordinate -> (clue, index) resolver.
     //
-    // It cannot go through `select_coordinates`: that calls `select_question`,
-    // which unconditionally sets `focused_index = Some(0)`, so every cursor
-    // move would land on the FIRST letter of whatever word covers the target
-    // and arrows would be unusable. (The click path has the same quirk — a
-    // click lands on the word start, not the clicked cell — but that is
-    // pre-existing and `select_question`/`select_coordinates` are left
-    // byte-identical here, per spec.)
+    // It does not go through `select_coordinates`: that handler toggles the
+    // direction on a second click of the cursor cell, and lands the cursor on
+    // the clicked cell either way — an arrow press must never toggle.
     //
     // Covering-clue preference is deliberately the same order
     // `select_coordinates` uses — the working direction first, then any
@@ -1240,14 +1268,47 @@ pub fn GamePlay(id: String) -> Element {
             // Already on this word: just slide the cursor. Going through
             // `select_question` again would throw the in-progress draft away
             // for nothing.
-            focused_index.set(Some(idx));
+            set_cursor(focused_index, Some(idx));
             return;
         }
         drop(maps);
         select_question_for_at(key);
         // `select_question` parks the cursor at index 0; the arrow is asking
         // for THIS cell, so override it.
-        focused_index.set(Some(idx));
+        set_cursor(focused_index, Some(idx));
+    };
+
+    // Click a board cell: land the cursor on the clicked cell itself (the
+    // covering-clue preference is the same one `select_at` uses — the working
+    // direction first, then any direction). Clicking the cursor cell a second
+    // time flips across/down: the covering word of the OTHER direction at that
+    // cell takes over, with the cursor staying on the cell. When no word
+    // crosses there, the second click is a no-op — the word keeps the cell.
+    let mut select_at_for_click = select_at.clone();
+    let mut select_question_for_toggle = select_question.clone();
+    let select_coordinates = move |x: i32, y: i32| {
+        if selected.peek().is_some() && cursor_coord() == Some((x, y)) {
+            let maps = answer_maps.peek();
+            let covers = |m: &QuestionWithAnswerMap| {
+                m.answer_map.iter().any(|c| c.cord_x == x && c.cord_y == y)
+            };
+            let other = maps
+                .iter()
+                .find(|m| covers(m) && Some(m.question.direction) != *selected_direction.peek());
+            if let Some(m) = other {
+                let key = qkey(&m.question);
+                let idx = m
+                    .answer_map
+                    .iter()
+                    .position(|c| c.cord_x == x && c.cord_y == y)
+                    .unwrap_or(0);
+                drop(maps);
+                select_question_for_toggle(key);
+                set_cursor(focused_index, Some(idx));
+            }
+            return;
+        }
+        select_at_for_click(x, y);
     };
 
     // `select_at` is a closure over another closure, so it is `Clone` but not
@@ -1306,10 +1367,11 @@ pub fn GamePlay(id: String) -> Element {
     //
     // `select_question` already leaves `focused_index` at 0, which is exactly
     // where a click on that clue row puts it. There is deliberately no
-    // "first empty slot" seek and no draft save: the spec asks for parity with
-    // the mouse path, and the mouse path does neither.
+    // "first empty slot" seek: an empty cell under the cursor is where the
+    // player expects typing to continue, and the clue switch itself saves the
+    // outgoing word's draft (select_question persists it).
     let mut select_for_step = select_question.clone();
-    let mut step_clue = move |forward: bool| {
+    let step_clue = move |forward: bool| {
         let dir = selected_direction.peek().unwrap_or(Direction::Across);
         let keys: Vec<QKey> = answer_maps
             .peek()
@@ -1334,15 +1396,10 @@ pub fn GamePlay(id: String) -> Element {
 
     // Space switches to the word running the OTHER way through the cell under
     // the cursor, and leaves the cursor on that same cell (its index in the new
-    // word) — the behaviour a click on that clue row produces, including the
-    // consequence that the outgoing word's unsaved draft is dropped.
-    //
-    // Deliberately NO save here. `clear_selection(true)` would persist the
-    // typed letters as a placeholder, which is what the mouse's direction TAB
-    // does; but the mouse's own cross-word click does not save, and the spec
-    // asks for parity with that path. Saving here would make Space the one
-    // keyboard action that quietly writes to the server.
-    let mut switch_direction = move |new_dir: Direction| {
+    // word) — the behaviour a click on that clue row produces. The outgoing
+    // word's draft is saved by `select_question` on the switch, the same as
+    // every other word change.
+    let switch_direction = move |new_dir: Direction| {
         let Some((x, y)) = cursor_coord() else {
             // No cursor to switch around: flip the clue-list filter, which is
             // all the signal means on its own.
@@ -1368,11 +1425,11 @@ pub fn GamePlay(id: String) -> Element {
         };
         drop(maps);
         if *selected.peek() == Some(key) {
-            focused_index.set(Some(idx));
+            set_cursor(focused_index, Some(idx));
             return;
         }
         sa_switch(x, y);
-        focused_index.set(Some(idx));
+        set_cursor(focused_index, Some(idx));
     };
 
     // Consume a key the grid has handled. `prevent_default` stops the browser's
@@ -1385,6 +1442,8 @@ pub fn GamePlay(id: String) -> Element {
     };
 
     let mut clear_for_escape = clear_selection.clone();
+    let mut step_for_board = step_clue.clone();
+    let mut switch_for_board = switch_direction.clone();
     let handle_board_key = move |e: KeyboardEvent| {
         // The clue editor owns Backspace and the arrows while it has focus, and
         // a letter typed into a letter box must not also move the grid cursor.
@@ -1423,7 +1482,7 @@ pub fn GamePlay(id: String) -> Element {
                     }
                     drop(g);
                     if target != i {
-                        focused_index.set(Some(target));
+                        set_cursor(focused_index, Some(target));
                     }
                 }
                 absorb(&e);
@@ -1433,7 +1492,7 @@ pub fn GamePlay(id: String) -> Element {
                     Some(Direction::Across) => Direction::Down,
                     _ => Direction::Across,
                 };
-                switch_direction(next);
+                switch_for_board(next);
                 absorb(&e);
             }
             Key::Character(c) if c.chars().any(|ch| ch.is_ascii_alphabetic()) => {
@@ -1458,7 +1517,7 @@ pub fn GamePlay(id: String) -> Element {
                 absorb(&e);
             }
             Key::Tab => {
-                step_clue(!e.modifiers().shift());
+                step_for_board(!e.modifiers().shift());
                 absorb(&e);
             }
             // Escape is the way out of the grid. Tab and Shift+Tab both stay
@@ -1499,6 +1558,7 @@ pub fn GamePlay(id: String) -> Element {
 
     // --- guess submission ----------------------------------------------------
     let id_for_guess = id.clone();
+    let clear_for_hk = clear_selection.clone();
     let submit_guess = move || {
         let slots = game_action_data.peek().clone();
         if slots.is_empty() {
@@ -1513,35 +1573,26 @@ pub fn GamePlay(id: String) -> Element {
         // and hands back the reply plus this word's verdict map.
         let id_complete = id_for_guess.clone();
         let mut clear_for_guess = clear_selection.clone();
-        // The word this guess is about, snapshotted now. A `QKey` would be
-        // wrong: the player can select another clue while the request is in
-        // flight, and the reply belongs to the word it was asked about.
-        let word_for_reply: Vec<(i32, i32)> = game_action_data
-            .peek()
-            .iter()
-            .map(|s| (s.cord_x, s.cord_y))
-            .collect();
         let nav = navigator();
         let game_id = id_for_guess.clone();
         // Dioxus `spawn`: `nav.push` below needs the runtime scope (raw
         // spawn_local panics resolving the history context).
         spawn(async move {
-            let Some((res, from_reply)) =
+            let Some((res, _from_reply)) =
                 commit_actions(&game_id, &slots, true, actions, sync, failed_batch).await
             else {
                 return;
             };
-            // A right guess ends the word, so the editor closes. This is what
-            // `a46ff5c` (DEF-243) dropped: it computed `is_correct` against an
-            // answer the client was still being sent, and when the answer moved
-            // to the server the clear went with it and nothing replaced it. A
-            // correct word in a puzzle with others left therefore kept its
-            // entry row, and the letters the player had just submitted stayed
-            // editable over the now-green cells. Only the server's verdict can
-            // say this.
-            if word_solved(&word_for_reply, &from_reply) {
-                clear_for_guess(false);
-            }
+            // The verdict is in: right or wrong, the word leaves the editor.
+            // A right word closes because it is solved; a wrong one closes so
+            // someone else can try — the how-to-play promises exactly that,
+            // and DEF-243's refactor regressed it to clear only on correct
+            // (a46ff5c: the clear used to key off a client-side answer; when
+            // the answer moved to the server, only the correct half survived).
+            // Either way the board keeps the styling: correct cells read
+            // green from the verdict actions, wrong ones stay red, and the
+            // verdict line above the list says the score.
+            clear_for_guess(false);
             if !res.get("solved").and_then(|v| v.as_bool()).unwrap_or(false) {
                 return;
             }
@@ -1579,42 +1630,109 @@ pub fn GamePlay(id: String) -> Element {
     };
 
     // --- keyboard handling for the active clue (input auto-advance, etc.) -----
-    let handle_key = move |index: usize, key: Key| match key {
-        Key::Backspace => {
-            let cur_empty = game_action_data
-                .peek()
-                .get(index)
-                .map(|s| s.state.is_empty())
-                .unwrap_or(true);
-            if cur_empty && index > 0 {
-                {
+    // Takes the whole event so a key can be both handled and consumed: Tab and
+    // Space must not leak to the browser or panel-kit's panel-focus cycle, the
+    // way they do when they fall through.
+    let mut hk_step = step_clue.clone();
+    let mut hk_switch = switch_direction.clone();
+    let hk_guess = submit_guess.clone();
+    let mut hk_clear = clear_for_hk.clone();
+    let handle_key = move |index: usize, e: KeyboardEvent| {
+        let key = e.key();
+        match &key {
+            Key::Backspace => {
+                let cur_empty = game_action_data
+                    .peek()
+                    .get(index)
+                    .map(|s| s.state.is_empty())
+                    .unwrap_or(true);
+                if cur_empty && index > 0 {
+                    {
+                        let mut g = game_action_data.write();
+                        if let Some(s) = g.get_mut(index - 1) {
+                            s.state = String::new();
+                        }
+                    }
+                    set_cursor(focused_index, Some(index - 1));
+                } else {
                     let mut g = game_action_data.write();
-                    if let Some(s) = g.get_mut(index - 1) {
+                    if let Some(s) = g.get_mut(index) {
                         s.state = String::new();
                     }
                 }
-                focused_index.set(Some(index - 1));
-            } else {
-                let mut g = game_action_data.write();
-                if let Some(s) = g.get_mut(index) {
-                    s.state = String::new();
+            }
+            Key::ArrowLeft | Key::ArrowRight => {
+                // Along an across word the arrows walk the boxes; in a down
+                // word they point across, so they take the crossing across
+                // word through the cursor cell (no-op when nothing crosses).
+                if *selected_direction.peek() == Some(Direction::Down) {
+                    hk_switch(Direction::Across);
+                } else if key == Key::ArrowLeft && index > 0 {
+                    set_cursor(focused_index, Some(index - 1));
+                } else {
+                    let len = game_action_data.peek().len();
+                    if index + 1 < len {
+                        set_cursor(focused_index, Some(index + 1));
+                    }
                 }
             }
-        }
-        Key::ArrowLeft if index > 0 => focused_index.set(Some(index - 1)),
-        Key::ArrowRight => {
-            let len = game_action_data.peek().len();
-            if index + 1 < len {
-                focused_index.set(Some(index + 1));
+            Key::ArrowUp | Key::ArrowDown => {
+                // Mirror image: along a down word the arrows walk the boxes;
+                // in an across word they take the crossing down word.
+                if *selected_direction.peek() == Some(Direction::Across) {
+                    hk_switch(Direction::Down);
+                } else if key == Key::ArrowUp && index > 0 {
+                    set_cursor(focused_index, Some(index - 1));
+                } else {
+                    let len = game_action_data.peek().len();
+                    if index + 1 < len {
+                        set_cursor(focused_index, Some(index + 1));
+                    }
+                }
             }
+            Key::Tab => {
+                // Tab walks the puzzle's clues (next/previous), not the next
+                // panel: the player is typing words, and the next thing they
+                // want is the next word. The draft rides along — switching
+                // clues saves it.
+                hk_step(!e.modifiers().shift());
+                absorb(&e);
+            }
+            Key::Character(c) if c.as_str() == " " => {
+                // Same flip as the board's Space: the other direction through
+                // this cell. Also keeps a stray space out of the letter box.
+                let next = match *selected_direction.peek() {
+                    Some(Direction::Across) => Direction::Down,
+                    _ => Direction::Across,
+                };
+                hk_switch(next);
+                absorb(&e);
+            }
+            Key::Enter => {
+                // The how-to-play has promised this all along: "Enter saves
+                // and checks the word".
+                hk_guess();
+                absorb(&e);
+            }
+            Key::Escape => {
+                // Close the editor, saving the draft (the same thing the
+                // Cancel button does).
+                hk_clear(true);
+                absorb(&e);
+            }
+            _ => {}
         }
-        _ => {}
     };
 
     // A letter box taking focus hands the surface back to the editor, so the
-    // grid's focus driver stops pulling focus out from under the caret.
+    // grid's focus driver stops pulling focus out from under the caret — and
+    // selects the box's content, so a keystroke replaces the prefilled char
+    // instead of composing an insertion the handler would have to untangle.
     let editor_focus = move || {
         board_active.set(false);
+        dioxus::document::eval(
+            "document.activeElement instanceof HTMLInputElement && document.activeElement.select()",
+        );
     };
 
     // --- join / invite -------------------------------------------------------
@@ -1775,7 +1893,7 @@ pub fn GamePlay(id: String) -> Element {
                 select_question.clone(),
                 toggle_dir.clone(),
                 handle_letter_input,
-                handle_key,
+                handle_key.clone(),
                 editor_focus,
                 unselect.clone(),
                 submit_guess.clone(),
@@ -2202,7 +2320,7 @@ fn render_clues(
     select_question: impl FnMut(QKey) + Clone + 'static,
     mut toggle_dir: impl FnMut(Direction) + Clone + 'static,
     handle_letter_input: impl FnMut(usize, String) + Clone + 'static,
-    handle_key: impl FnMut(usize, Key) + Clone + 'static,
+    handle_key: impl FnMut(usize, KeyboardEvent) + Clone + 'static,
     editor_focus: impl FnMut() + Clone + 'static,
     unselect: impl FnMut(Event<MouseData>) + Clone + 'static,
     submit_guess: impl FnMut() + Clone + 'static,
@@ -2247,21 +2365,23 @@ fn render_clues(
                 div { class: "cw-head-right",
                     span { class: "{sync_cls}", role: "status", "{sync_line}" }
                     if matches!(sync, SyncState::Failed) {
-                        button {
-                            class: "cw-sync-retry",
-                            onclick: move |_| retry(),
+                        Button {
+                            class: "pk-btn cw-sync-retry",
+                            on_press: move |_| retry(),
                             "Retry"
                         }
                     }
                         div { class: "cw-tabs",
-                            button {
-                                class: if across_active { "cw-tab cw-tab-active-across" } else { "cw-tab" },
-                                onclick: move |_| toggle_a(Direction::Across),
+                            Button {
+                                class: if across_active { "pk-btn cw-tab cw-tab-active-across" } else { "pk-btn cw-tab" },
+                                pressed: Some(across_active),
+                                on_press: move |_| toggle_a(Direction::Across),
                                 "Across"
                             }
-                            button {
-                                class: if down_active { "cw-tab cw-tab-active-down" } else { "cw-tab" },
-                                onclick: move |_| toggle_dir(Direction::Down),
+                            Button {
+                                class: if down_active { "pk-btn cw-tab cw-tab-active-down" } else { "pk-btn cw-tab" },
+                                pressed: Some(down_active),
+                                on_press: move |_| toggle_dir(Direction::Down),
                                 "Down"
                             }
                         }
@@ -2327,6 +2447,7 @@ fn render_clues(
                                                                 let mut hk = handle_key.clone();
                                                                 let mut ef = editor_focus.clone();
                                                                 rsx! {
+                                                                    // ui-lint: allow a crossword letter cell is part of the board, sized to the grid, not a form field
                                                                     input {
                                                                         key: "{slot.cord_x}-{slot.cord_y}",
                                                                         class: "{cls}",
@@ -2346,7 +2467,7 @@ fn render_clues(
                                                                             }
                                                                         },
                                                                         oninput: move |e| hi(index, e.value()),
-                                                                        onkeydown: move |e| hk(index, e.key()),
+                                                                        onkeydown: move |e| hk(index, e),
                                                                         onfocus: move |_| ef(),
                                                                     }
                                                                 }
@@ -2359,14 +2480,14 @@ fn render_clues(
                                                             onclick: unselect_a,
                                                             "ESC to clear"
                                                         }
-                                                        button {
-                                                            class: "cw-btn-cancel",
-                                                            onclick: unselect_b,
+                                                        Button {
+                                                            class: "pk-btn cw-btn-cancel",
+                                                            on_press: unselect_b,
                                                             "Cancel"
                                                         }
-                                                        button {
-                                                            class: "cw-btn-guess",
-                                                            onclick: move |_| submit(),
+                                                        Button {
+                                                            class: "pk-btn cw-btn-guess",
+                                                            on_press: move |_| submit(),
                                                             "Guess"
                                                         }
                                                     }
@@ -2499,10 +2620,10 @@ fn render_players_strip(
                             Identicon { seed: uid.clone(), size: 16 }
                             span { "{name}" }
                             if is_you {
-                                span { class: "cw-chip-tag", "you" }
+                                {ui::tag("you", BadgeTone::Warn)}
                             }
                             if is_owner {
-                                span { class: "cw-chip-tag", "host" }
+                                {ui::tag("host", BadgeTone::Info)}
                             }
                             if let Some((n, d)) = sel {
                                 span { class: "cw-chip-clue", style: "color: {color};",
@@ -2521,9 +2642,9 @@ fn render_players_strip(
                 }
             }
             {pill}
-            button {
-                class: "cw-invite-btn",
-                onclick: move |e| copy_invite(e),
+            Button {
+                class: "pk-btn cw-invite-btn",
+                on_press: move |e| copy_invite(e),
                 if invite_copied { "Link copied ✓" } else { "Copy invite link" }
             }
         }
@@ -2593,9 +2714,9 @@ fn render_conn_pill(
                 span { class: "cw-conn-attempt", "({n}/{net::MAX_RETRY_ATTEMPTS})" }
             }
             if variant == "error" {
-                button {
-                    class: "cw-conn-retry",
-                    onclick: move |e| retry_now(e),
+                Button {
+                    class: "pk-btn cw-conn-retry",
+                    on_press: move |e| retry_now(e),
                     "Retry now"
                 }
             }
@@ -2619,10 +2740,10 @@ fn render_join_overlay(
                     p { class: "muted",
                         "You're watching live. Join to start filling the grid with everyone else."
                     }
-                    button {
-                        class: "cw-btn-guess",
+                    Button {
+                        class: "pk-btn cw-btn-guess",
                         disabled: joining,
-                        onclick: move |e| join_game(e),
+                        on_press: move |e| join_game(e),
                         if joining { "Joining…" } else { "Join game" }
                     }
                     if !join_error.is_empty() {
@@ -2630,7 +2751,7 @@ fn render_join_overlay(
                     }
                 } else {
                     p { class: "muted", "You're watching live. Sign in to join the grid." }
-                    Link { to: Route::Login {}, class: "app-btn app-btn-active", "Sign in" }
+                    Link { to: Route::Login {}, class: "pk-btn primary", "Sign in" }
                 }
             }
         }
@@ -2659,7 +2780,6 @@ const GAME_CSS: &str = r#"
 .cw-roster-line { flex-basis: 100%; font-family: var(--font-sans); font-size: var(--fs-2xs);
   font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
 .cw-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border-app); border-bottom-width: 2px; font-size: var(--fs-xs); font-family: var(--font-sans); color: var(--text-primary); background: var(--bg-card); }
-.cw-chip-tag { font-size: var(--fs-2xs); font-family: var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); border: 1px solid var(--border-app); padding: 0 4px; }
 .cw-chip-clue { font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .cw-invite-btn { margin-left: auto; padding: 4px 12px; position: relative; font-family: var(--font-sans); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border: 1px solid var(--border-app); background: transparent; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
 .cw-invite-btn:hover { color: var(--text-primary); border-color: var(--border-hover); }
@@ -3319,61 +3439,6 @@ mod tests {
         }
     }
 
-    /// DEF-103: a correct guess used to end the word, and DEF-243 took the
-    /// decision with it. The client no longer holds the answer, so "is this word
-    /// right" can only be answered by the verdicts the server returns — and only
-    /// on positive evidence, never by the letters sitting in the editor.
-    #[test]
-    fn word_solved_needs_a_verdict_for_every_cell() {
-        let word = vec![(0, 0), (1, 0), (2, 0)];
-        let all_right = HashMap::from([((0, 0), true), ((1, 0), true), ((2, 0), true)]);
-        assert!(word_solved(&word, &all_right));
-
-        // One cell the server marked wrong: not solved.
-        let mut one_wrong = all_right.clone();
-        one_wrong.insert((1, 0), false);
-        assert!(!word_solved(&word, &one_wrong));
-
-        // One cell the server never spoke about: unknown, so not solved. This is
-        // the case a locally-computed answer gets wrong.
-        let mut partial = all_right.clone();
-        partial.remove(&(2, 0));
-        assert!(!word_solved(&word, &partial));
-
-        // Nothing at all — the shape an untouched editor compares equal to.
-        assert!(!word_solved(&word, &HashMap::new()));
-
-        // An empty word is not a solved word; otherwise the clear would fire on
-        // a submit that had no slots to begin with.
-        assert!(!word_solved(&[], &all_right));
-    }
-
-    /// Verdicts for cells outside the open word must not stand in for it. The
-    /// `addActions` reply covers the whole submitted batch, and a reconciled
-    /// board carries every letter ever played, so a `correct` somewhere else is
-    /// not evidence about this word.
-    #[test]
-    fn word_solved_ignores_verdicts_outside_the_word() {
-        let word = vec![(0, 0), (1, 0)];
-        let verdicts = HashMap::from([
-            ((0, 0), true),
-            ((1, 0), true),
-            ((7, 7), true),
-            ((8, 8), true),
-        ]);
-        assert!(word_solved(&word, &verdicts));
-
-        // The same letters, but one of the word's cells is wrong and the surplus
-        // cells are right: still not solved.
-        let mixed = HashMap::from([
-            ((0, 0), true),
-            ((1, 0), false),
-            ((7, 7), true),
-            ((8, 8), true),
-        ]);
-        assert!(!word_solved(&word, &mixed));
-    }
-
     /// DEF-235: the presence ring never appeared for a live co-op player.
     ///
     /// Presence is fire-and-forget, so a reconnect silently dropped every
@@ -3439,5 +3504,107 @@ mod tests {
         assert!(!is_reconcile_trigger(&Live, &mut seen_live));
         // ...and every `Live` after it is a genuine reconnect.
         assert!(is_reconcile_trigger(&Live, &mut seen_live));
+    }
+
+    // --- typed_char: the caret rule both input surfaces share -----------------
+    // (AC: a keystroke into a box that still holds its prefilled char takes
+    // the NEW letter. The reported bug: "qS" against "S" kept the S.)
+
+    #[test]
+    fn typed_char_takes_the_new_char_on_an_insertion() {
+        // The reported bug: caret parked before the prefilled char.
+        assert_eq!(typed_char("S", "qS"), "Q");
+        assert_eq!(typed_char("O", "eO"), "E");
+        // Insertion is case-insensitive about the old char.
+        assert_eq!(typed_char("S", "sS"), "S");
+    }
+
+    #[test]
+    fn typed_char_replaces_on_a_plain_keystroke() {
+        assert_eq!(typed_char("S", "q"), "Q");
+        assert_eq!(typed_char("", "q"), "Q");
+        // Rapid double-tap in one composed value: the advance already moved
+        // the cursor, and the last char is the one that stands.
+        assert_eq!(typed_char("", "qs"), "S");
+    }
+
+    #[test]
+    fn typed_char_keeps_a_pure_retype() {
+        // Retyping the same letter (a player nudging a box they meant to
+        // keep) must not advance differently or blank the box.
+        assert_eq!(typed_char("S", "S"), "S");
+        assert_eq!(typed_char("S", "s"), "S");
+    }
+
+    #[test]
+    fn typed_char_clears_on_an_empty_composition() {
+        assert_eq!(typed_char("S", ""), "");
+        assert_eq!(typed_char("", ""), "");
+    }
+
+    // --- write_letter_into / advance_after: the cursor contract ---------------
+
+    fn slot(x: i32, y: i32, state: &str) -> ActionSlot {
+        ActionSlot {
+            cord_x: x,
+            cord_y: y,
+            previous_state: String::new(),
+            state: state.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_landed_letter_advances_the_cursor() {
+        assert_eq!(advance_after(0, "S", 4), Some(1));
+        assert_eq!(advance_after(2, "O", 4), Some(3));
+    }
+
+    #[test]
+    fn the_last_box_holds_the_cursor() {
+        assert_eq!(advance_after(3, "P", 4), None);
+    }
+
+    #[test]
+    fn a_clear_stays_put_for_the_rewrite() {
+        assert_eq!(advance_after(0, "", 4), None);
+    }
+
+    // --- set_cursor: the panic-proof cursor write -----------------------------
+    // (AC: a cursor write landing while another write guard is held must not
+    // abort the page — the user-reported AlreadyBorrowed abort.)
+    //
+    // What a native test CAN pin: the contention mechanism set_cursor defers
+    // on — a live write guard makes try_write fail, and it recovers the
+    // moment the guard drops. What it CANNOT: the deferred arm itself runs on
+    // dioxus's task pool, which does not exist under a bare native test —
+    // that half is what the browser canary covers (a panic on the play
+    // surface is the bug this exists for).
+
+    #[test]
+    fn cursor_write_contention_is_detectable_and_recoverable() {
+        // Signals need a virtual-dom owner, so the assertions run inside one
+        // component render.
+        fn app() -> Element {
+            let mut cursor = use_signal(|| None::<usize>);
+            // A second handle to the same cell: the contention set_cursor sees
+            // is a runtime RefCell state, so a copy of the handle constructs
+            // it; the borrow checker refuses two borrows of one binding.
+            let mut holder = cursor;
+            let guard = holder.write();
+            assert!(
+                cursor.try_write().is_err(),
+                "a live write guard must be visible to set_cursor's contention check"
+            );
+            drop(guard);
+            assert!(
+                cursor.try_write().is_ok(),
+                "after the guard drops the retry path must succeed"
+            );
+            set_cursor(cursor, Some(3));
+            assert_eq!(*cursor.peek(), Some(3), "the uncontended write applies");
+            rsx! {}
+        }
+        let mut vdom = VirtualDom::new(app);
+        vdom.rebuild_in_place();
     }
 }

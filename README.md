@@ -67,6 +67,10 @@ nix build .#checks.x86_64-linux.active-game-concurrency
 # Equivalent nested client-flake check.
 nix build ./client#checks.x86_64-linux.active-game-concurrency
 ```
+The root check projection also includes the client workspace's canonical
+`cargo-fmt`, `cargo-clippy`, `cargo-clippy-web`, `cargo-test`, and
+`cargo-test-server` derivations. Buildbot evaluates these checks for pull
+requests; GitHub Actions keeps only the lightweight script guards on that path.
 
 For a focused local diagnostic outside Nix, a disposable database can still be
 used with the direct command below. It is not the CI gate:
@@ -132,6 +136,10 @@ The generator's embedding model and WordNet dictionary are fetched and hash-veri
 by the flake (`.#assets`) — there is no separate asset-download step. The deploy image
 serves the frontend and API on one origin and carries `migrate`/`seed` for init jobs;
 it ships to the registry via CI and is reconciled onto the cluster by Flux.
+The root flake follows the shared CI consumer convention: it pins the helper
+repository as a `flake = false` source input, imports `lib/ci.nix`, and keeps
+the caller-owned derivations as the single source for packages, checks, and
+Hydra jobs.
 
 ### Cutting a release
 

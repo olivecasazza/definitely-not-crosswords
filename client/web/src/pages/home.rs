@@ -2,8 +2,10 @@
 //! is a "what do I play right now" dashboard — Play Now (resume + fresh
 //! puzzles), Pulse (career stat tiles), and How to Play (a four-step tutorial).
 
+use crate::components::ui;
 use crossword_core::fmt::{plural, rel_time};
 use dioxus::prelude::*;
+use panel_kit::badge::BadgeTone;
 use panel_kit::{LayoutBuilder, PanelKind, PanelWin};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -61,6 +63,9 @@ impl PanelKind for GuestPanel {
 /// viewport fraction: both panels hold a fixed block of copy, so stretching
 /// them to 55% of a tall screen only parks dead space under the last line.
 fn guest_layout() -> Vec<PanelWin<GuestPanel>> {
+    if crate::workspace::is_compact_now() {
+        return crate::workspace::compact_defaults(GuestPanel::Welcome, &[GuestPanel::Start]);
+    }
     let (vw, vh) = viewport();
     const GAP: f64 = 20.0;
     let welcome_w = (vw * 0.30).clamp(380.0, 620.0);
@@ -149,9 +154,9 @@ fn GuestHome() -> Element {
                     // co-op loop is one click from the front door instead of
                     // sitting behind an account wall. Sign-in stays available
                     // but stops being the only door.
-                    Link { to: Route::Games {}, class: "app-btn app-btn-active home-cta", "See today's puzzle" }
-                    Link { to: Route::Signup {}, class: "app-btn home-cta", "Create account" }
-                    Link { to: Route::Login {}, class: "app-btn home-cta", "Sign in" }
+                    Link { to: Route::Games {}, class: "pk-btn primary home-cta", "See today's puzzle" }
+                    Link { to: Route::Signup {}, class: "pk-btn home-cta", "Create account" }
+                    Link { to: Route::Login {}, class: "pk-btn home-cta", "Sign in" }
                     p { class: "home-start-foot", "Free to play. No card required." }
                 }
             },
@@ -239,18 +244,18 @@ struct DailyGame {
 /// Daily CTA: an in-progress session wins (most actionable), then solved,
 /// then fresh. Solved routes to GameNew — we only know the parent gameId, and
 /// its brief shows the solved state.
-fn daily_cta(d: &DailyGame) -> (Option<&'static str>, &'static str, &'static str, Route) {
+fn daily_cta(d: &DailyGame) -> (Option<&'static str>, BadgeTone, &'static str, Route) {
     if let Some(ag) = &d.active_game_id {
         (
-            Some("IN PROGRESS"),
-            "border-color: var(--pastel-green); color: var(--pastel-green);",
+            Some("in progress"),
+            BadgeTone::Ok,
             "Continue →",
             Route::GamePlay { id: ag.clone() },
         )
     } else if d.already_completed {
         (
-            Some("SOLVED"),
-            "border-color: var(--pastel-yellow); color: var(--pastel-yellow);",
+            Some("solved"),
+            BadgeTone::Warn,
             "View →",
             Route::GameNew {
                 id: d.game_id.clone(),
@@ -259,7 +264,7 @@ fn daily_cta(d: &DailyGame) -> (Option<&'static str>, &'static str, &'static str
     } else {
         (
             None,
-            "",
+            BadgeTone::Neutral,
             "Play →",
             Route::GameNew {
                 id: d.game_id.clone(),
@@ -316,6 +321,9 @@ fn viewport() -> (f64, f64) {
 /// each panel two thirds of a tall screen and left most of it blank. Play Now
 /// then takes the height of the side column so the two columns line up.
 fn dash_layout() -> Vec<PanelWin<Panel>> {
+    if crate::workspace::is_compact_now() {
+        return crate::workspace::compact_defaults(Panel::PlayNow, &[Panel::Pulse, Panel::Learn]);
+    }
     let (vw, vh) = viewport();
     const GAP: f64 = 16.0;
     let play_w = (vw * 0.52).clamp(460.0, 960.0);
@@ -448,13 +456,13 @@ fn Dashboard() -> Element {
                 // exactly as it was.
                 let daily_v = daily();
                 let daily_card = daily_v.as_ref().map(|d| {
-                    let (badge, badge_style, cta, dest) = daily_cta(d);
+                    let (badge, badge_tone, cta, dest) = daily_cta(d);
                     let clue_meta = (d.clues > 0).then(|| plural(d.clues, "clue"));
                     rsx! {
                         div { class: "home-head",
                             span { class: "home-eyebrow", "TODAY'S PUZZLE" }
                             if let Some(b) = badge {
-                                span { class: "home-daily-chip", style: "{badge_style}", "{b}" }
+                                {ui::tag(b, badge_tone)}
                             }
                         }
                         Link { to: dest, class: "home-daily-card",
@@ -578,7 +586,7 @@ fn Dashboard() -> Element {
                             {head}
                             div { class: "home-pulse-empty",
                                 p { "No stats yet — your pulse starts with your first solve." }
-                                Link { to: Route::Games {}, class: "app-btn app-btn-active", "Play your first game" }
+                                Link { to: Route::Games {}, class: "pk-btn primary", "Play your first game" }
                             }
                         }
                     },
@@ -748,9 +756,6 @@ const HOME_DASH_CSS: &str = "
   background: var(--bg-cell-letter); }
 .home-daily-card:hover .home-resume-cta, .home-daily-card:focus-visible .home-resume-cta {
   background: var(--pastel-green); color: var(--contrast-ink); }
-.home-daily-chip { font-family: var(--mono, monospace); font-size: var(--fs-2xs); font-weight: 700;
-  color: var(--text-secondary); border: 1px solid var(--border-app); padding: .125rem .375rem;
-  flex-shrink: 0; }
 .home-play-foot { display: inline-block; margin: auto 1rem 1rem; padding-top: .75rem;
   align-self: flex-start; }
 

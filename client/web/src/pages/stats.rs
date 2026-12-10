@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
-use panel_kit::{LayoutBuilder, PanelKind, PanelWin};
+use panel_kit::widgets::button::Button;
+use panel_kit::{PanelKind, PanelWin};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -12,6 +13,7 @@ use crate::net;
 use crate::store::{use_app_state, Severity};
 use crate::Route;
 use crossword_core::fmt::{format_date, plural};
+use panel_kit_core::widgets::data_table::{Align, ColumnKind};
 
 // ---------------------------------------------------------------------------
 // Types
@@ -436,13 +438,17 @@ impl PanelKind for Panel {
 }
 
 fn default_layout() -> Vec<PanelWin<Panel>> {
-    let mut b = LayoutBuilder::new();
-    vec![
-        b.at(Panel::Leaderboard, 16.0, 16.0, 620.0, 948.0),
-        b.at(Panel::Career, 652.0, 16.0, 620.0, 466.0),
-        b.at(Panel::Compare, 652.0, 498.0, 620.0, 466.0),
-        b.at(Panel::Teams, 1288.0, 16.0, 616.0, 948.0),
-    ]
+    crate::workspace::grid_defaults(
+        &[
+            Panel::Leaderboard,
+            Panel::Career,
+            Panel::Teams,
+            Panel::Compare,
+        ],
+        3,
+        16.0,
+        16.0,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -583,60 +589,7 @@ pub fn Stats() -> Element {
                                         }
                                     }
                                     // Full table
-                                    div { class: "app-card", style: "overflow: hidden;",
-                                        div { style: "overflow-x: auto;",
-                                            table { class: "st-table",
-                                                thead {
-                                                    tr { class: "st-thead-row",
-                                                        th { "Rank" }
-                                                        th { "Player" }
-                                                        th { style: "text-align: center;", "Games" }
-                                                        th { style: "text-align: center;", "Accuracy" }
-                                                        th { style: "text-align: right;", "Career Score" }
-                                                    }
-                                                }
-                                                tbody {
-                                                    for (i, entry) in entries.iter().enumerate() {
-                                                        {
-                                                            let is_me = current_email.as_deref()
-                                                                .zip(entry.email.as_deref())
-                                                                .map(|(a, b)| a == b)
-                                                                .unwrap_or(false);
-                                                            let acc_color = if entry.accuracy >= 75 {
-                                                                "color: var(--pastel-green);"
-                                                            } else if entry.accuracy >= 45 {
-                                                                "color: var(--pastel-yellow);"
-                                                            } else {
-                                                                "color: var(--pastel-red);"
-                                                            };
-                                                            let row_cls = if is_me { "st-table-row st-table-row-me" } else { "st-table-row" };
-                                                            rsx! {
-                                                                tr { class: "{row_cls}",
-                                                                    td {
-                                                                        RankBadge { index: i, label: (i + 1).to_string() }
-                                                                    }
-                                                                    td {
-                                                                        span { style: "display: flex; align-items: center; gap: .375rem;",
-                                                                            Identicon { seed: entry.id.clone(), size: 20 }
-                                                                            "{entry.name}"
-                                                                            if is_me {
-                                                                                span { style: "font-size: var(--fs-2xs); font-weight: 900; border: 1px solid color-mix(in srgb, var(--pastel-yellow) 30%, transparent); color: var(--pastel-yellow); padding: 0 .25rem; text-transform: uppercase;", "YOU" }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                    td { style: "text-align: center; color: var(--text-secondary);", "{entry.games_played}" }
-                                                                    td { style: "text-align: center;",
-                                                                        span { style: "{acc_color}", "{entry.accuracy}%" }
-                                                                    }
-                                                                    td { style: "text-align: right; font-weight: 900; color: var(--pastel-yellow); font-size: var(--fs-sm);", "{entry.total_score}" }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                                    {leaderboard_table(entries.clone(), current_email.clone())}
                                 }
                             }
                         }
@@ -652,7 +605,7 @@ pub fn Stats() -> Element {
                         Some(Some(Ok(stats))) if stats.games_played == 0 => rsx! {
                             div { class: "app-card", style: "padding: 3rem; text-align: center; font-size: var(--fs-xs); color: var(--text-secondary); display: flex; flex-direction: column; align-items: center; gap: 1rem;",
                                 span { "No games played yet on this profile." }
-                                Link { to: Route::Games {}, class: "app-btn", style: "font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--pastel-yellow);", "Launch a Game" }
+                                Link { to: Route::Games {}, class: "pk-btn", style: "font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--pastel-yellow);", "Launch a Game" }
                             }
                         },
                         Some(Some(Ok(stats))) => rsx! {
@@ -671,8 +624,8 @@ pub fn Stats() -> Element {
                             span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; margin-top: .125rem;", "Compare your career performance side-by-side" }
                         }
                         select {
-                            class: "app-input",
-                            style: "padding: .5rem .75rem; font-size: var(--fs-md); font-family: monospace; text-transform: uppercase; font-weight: 700; max-width: 20rem;",
+                            class: "pk-select",
+                            style: "padding: .5rem 1.75rem .5rem .75rem; font-size: var(--fs-md); font-family: monospace; text-transform: uppercase; font-weight: 700; max-width: 20rem;",
                             value: "{selected_opponent_id}",
                             onchange: move |e| selected_opponent_id.clone().set(e.value()),
                             option { value: "", disabled: true, "-- CHOOSE PLAYER --" }
@@ -833,7 +786,7 @@ pub fn Stats() -> Element {
                                                                     }
                                                                     Link {
                                                                         to: Route::GameCompleted { id: m.game_id.clone() },
-                                                                        class: "app-btn",
+                                                                        class: "pk-btn",
                                                                         style: "font-size: var(--fs-md); padding: .25rem .625rem; text-transform: uppercase; font-weight: 700;",
                                                                         "Stats"
                                                                     }
@@ -874,7 +827,7 @@ pub fn Stats() -> Element {
                             } else {
                                 div { style: "display: flex; gap: .5rem; align-items: center; flex-wrap: wrap;",
                                     input {
-                                        class: "app-input", style: "flex: 1; min-width: 8rem; padding: .5rem .75rem; font-size: var(--fs-md);",
+                                        class: "pk-input", style: "flex: 1; min-width: 8rem; padding: .5rem .75rem; font-size: var(--fs-md);",
                                         placeholder: "Team name", value: "{team_name}",
                                         oninput: move |e| team_name.set(e.value()),
                                     }
@@ -882,9 +835,9 @@ pub fn Stats() -> Element {
                                         input { r#type: "checkbox", checked: "{team_private}", onchange: move |e| team_private.set(e.checked()) }
                                         "Private"
                                     }
-                                    button {
-                                        class: "app-btn app-btn-active", style: "font-size: var(--fs-md);",
-                                        onclick: move |_| {
+                                    Button {
+                                        class: "pk-btn primary", style: "font-size: var(--fs-md);",
+                                        on_press: move |_| {
                                             let name = team_name.peek().clone();
                                             if name.trim().len() < 2 {
                                                 state.toast(Severity::Error, "Team name must be at least 2 characters.");
@@ -933,9 +886,9 @@ pub fn Stats() -> Element {
                                                             span { class: "muted", style: "font-size: var(--fs-2xs);", "invited by {inv.invited_by}" }
                                                         }
                                                         div { style: "display: flex; gap: .4rem;",
-                                                            button {
-                                                                class: "app-btn app-btn-active", style: "font-size: var(--fs-md);",
-                                                                onclick: move |_| {
+                                                            Button {
+                                                                class: "pk-btn primary", style: "font-size: var(--fs-md);",
+                                                                on_press: move |_| {
                                                                     let id = iid_a.clone();
                                                                     let nm = tname.clone();
                                                                     spawn_local(async move {
@@ -947,9 +900,9 @@ pub fn Stats() -> Element {
                                                                 },
                                                                 "Accept"
                                                             }
-                                                            button {
-                                                                class: "app-btn", style: "font-size: var(--fs-md);",
-                                                                onclick: move |_| {
+                                                            Button {
+                                                                 style: "font-size: var(--fs-md);",
+                                                                on_press: move |_| {
                                                                     let id = iid_d.clone();
                                                                     spawn_local(async move {
                                                                         match net::mutation("team.respondToInvite", Some(json!({ "inviteId": id, "accept": false }))).await {
@@ -1004,9 +957,9 @@ pub fn Stats() -> Element {
                                                             }
                                                             div { style: "display: flex; gap: .4rem;",
                                                                 if t.is_owner {
-                                                                    button {
-                                                                        class: "app-btn", style: "font-size: var(--fs-md);",
-                                                                        onclick: move |_| {
+                                                                    Button {
+                                                                         style: "font-size: var(--fs-md);",
+                                                                        on_press: move |_| {
                                                                             let id = tid_vis.clone();
                                                                             spawn_local(async move {
                                                                                 match net::mutation("team.setVisibility", Some(json!({ "teamId": id, "visibility": next_vis }))).await {
@@ -1018,9 +971,9 @@ pub fn Stats() -> Element {
                                                                         "Make {next_vis}"
                                                                     }
                                                                 }
-                                                                button {
-                                                                    class: "app-btn", style: "font-size: var(--fs-md);",
-                                                                    onclick: move |_| {
+                                                                Button {
+                                                                     style: "font-size: var(--fs-md);",
+                                                                    on_press: move |_| {
                                                                         let id = tid.clone();
                                                                         let nm = tname.clone();
                                                                         spawn_local(async move {
@@ -1037,13 +990,13 @@ pub fn Stats() -> Element {
                                                         if !full {
                                                             div { style: "display: flex; gap: .4rem;",
                                                                 input {
-                                                                    class: "app-input", style: "flex: 1; padding: .35rem .6rem; font-size: var(--fs-md);",
+                                                                    class: "pk-input", style: "flex: 1; padding: .35rem .6rem; font-size: var(--fs-md);",
                                                                     placeholder: "invite by username or email", value: "{cur_input}",
                                                                     oninput: move |e| { invite_inputs.write().insert(tid_input.clone(), e.value()); },
                                                                 }
-                                                                button {
-                                                                    class: "app-btn", style: "font-size: var(--fs-md);",
-                                                                    onclick: move |_| {
+                                                                Button {
+                                                                     style: "font-size: var(--fs-md);",
+                                                                    on_press: move |_| {
                                                                         let id = tid_inv.clone();
                                                                         let who = invite_inputs.peek().get(&id).cloned().unwrap_or_default();
                                                                         if who.trim().is_empty() { return; }
@@ -1093,9 +1046,9 @@ pub fn Stats() -> Element {
                                                     }
                                                     span { style: "font-weight: 700; font-family: monospace; color: var(--pastel-yellow);", "{t.total_score}" }
                                                     if joinable {
-                                                        button {
-                                                            class: "app-btn", style: "font-size: var(--fs-md);",
-                                                            onclick: move |_| {
+                                                        Button {
+                                                             style: "font-size: var(--fs-md);",
+                                                            on_press: move |_| {
                                                                 let id = t.id.clone();
                                                                 let nm = t.name.clone();
                                                                 spawn_local(async move {
@@ -1143,15 +1096,15 @@ pub fn Stats() -> Element {
                                                         span { style: "font-weight: 700; font-size: var(--fs-sm);", "{t.name}" }
                                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "{t.member_count}/{t.max_size} members" }
                                                     }
-                                                    span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; border: 1px solid var(--border-app); padding: 0 .3rem;", "{t.visibility}" }
+                                                    {ui::tag(&t.visibility.to_lowercase(), panel_kit::badge::BadgeTone::Neutral)}
                                                     if is_member {
                                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "member" }
                                                     } else if full {
                                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "full" }
                                                     } else if joinable {
-                                                        button {
-                                                            class: "app-btn", style: "font-size: var(--fs-md);",
-                                                            onclick: move |_| {
+                                                        Button {
+                                                             style: "font-size: var(--fs-md);",
+                                                            on_press: move |_| {
                                                                 let id = t.id.clone();
                                                                 let nm = t.name.clone();
                                                                 spawn_local(async move {
@@ -1196,6 +1149,94 @@ type HistoryResource = Resource<Option<Result<Vec<HistoryRow>, String>>>;
 /// sections (streak, heatmap, bests, trends, buckets, paginated match log)
 /// only render when stats.getUserHistory answers Ok; until then the panel
 /// falls back to the legacy recent-games log so nothing regresses.
+/// The global leaderboard on panel-kit's table: sortable, filterable, keyboard
+/// driven. The caller's row is highlighted and marked YOU.
+fn leaderboard_table(entries: Vec<LeaderboardEntry>, current_email: Option<String>) -> Element {
+    use panel_kit::badge::BadgeTone;
+    use panel_kit::widgets::data_table::{
+        Align, Control, DataColumnSpec, DataTable, TableData, TableDefaults, Value,
+    };
+    let columns = vec![
+        DataColumnSpec::new("rank", "#")
+            .number()
+            .align(Align::Right)
+            .width("5ch"),
+        DataColumnSpec::new("player", "Player"),
+        DataColumnSpec::new("games", "Games")
+            .number()
+            .align(Align::Right)
+            .width("7ch"),
+        DataColumnSpec::new("accuracy", "Acc")
+            .number()
+            .align(Align::Right)
+            .width("7ch"),
+        DataColumnSpec::new("score", "Score")
+            .number()
+            .align(Align::Right)
+            .width("9ch"),
+    ];
+    let is_me = |e: &LeaderboardEntry| {
+        current_email.is_some() && e.email.as_deref() == current_email.as_deref()
+    };
+    let mut builder = TableData::builder(&columns);
+    for (i, e) in entries.iter().enumerate() {
+        let row = builder.row(
+            &e.id,
+            [
+                Value::Number((i + 1) as f64),
+                Value::Text(&e.name),
+                Value::Number(e.games_played as f64),
+                Value::Number(e.accuracy as f64),
+                Value::Number(e.total_score as f64),
+            ],
+        );
+        if is_me(e) {
+            row.class("st-row-me");
+        }
+    }
+    let data = builder.build();
+    let me: Vec<bool> = entries.iter().map(is_me).collect();
+    let cell = move |(row, col): (usize, usize)| -> Element {
+        let Some(e) = entries.get(row) else {
+            return rsx! {};
+        };
+        match col {
+            0 => rsx! { RankBadge { index: row, label: (row + 1).to_string() } },
+            1 => rsx! {
+                span { class: "st-player",
+                    Identicon { seed: e.id.clone(), size: 20 }
+                    "{e.name}"
+                    if me[row] { {ui::tag("you", BadgeTone::Warn)} }
+                }
+            },
+            2 => rsx! { "{e.games_played}" },
+            3 => {
+                let tone = if e.accuracy >= 75 {
+                    BadgeTone::Ok
+                } else if e.accuracy >= 45 {
+                    BadgeTone::Warn
+                } else {
+                    BadgeTone::Err
+                };
+                ui::tag(&format!("{}%", e.accuracy), tone)
+            }
+            _ => rsx! { span { class: "st-score", "{e.total_score}" } },
+        }
+    };
+    rsx! {
+        DataTable {
+            id: "global-leaderboard",
+            label: "Global leaderboard",
+            columns,
+            data,
+            cell: cell,
+            defaults: TableDefaults::default(),
+            toolbar: vec![Control::Quick, Control::Tally],
+            placeholder: "filter players",
+        }
+    }
+}
+
 fn career_body(
     stats: &CareerStats,
     mut history_res: HistoryResource,
@@ -1455,42 +1496,33 @@ fn bucket_section(rows: &[HistoryRow]) -> Element {
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: .75rem;",
             span { class: "muted st-section-label", "By Grid Size" }
-            div { class: "app-card", style: "overflow: hidden;",
-                div { style: "overflow-x: auto;",
-                    table { class: "st-table",
-                        thead {
-                            tr { class: "st-thead-row",
-                                th { "Size" }
-                                th { style: "text-align: center;", "Games" }
-                                th { style: "text-align: center;", "Avg Score" }
-                                th { style: "text-align: center;", "Avg Accuracy" }
-                                th { style: "text-align: right;", "Avg Time" }
-                            }
-                        }
-                        tbody {
-                            for (i, a) in aggs.iter().enumerate() {
-                                if a.games > 0 {
-                                    {
-                                        let label = BUCKET_LABELS[i];
-                                        let avg_score = a.avg_score();
-                                        let acc = a.avg_acc().map(|v| format!("{v}%")).unwrap_or_else(|| "—".into());
-                                        let time = a.avg_time().unwrap_or_else(|| "—".into());
-                                        rsx! {
-                                            tr { class: "st-table-row",
-                                                td { "{label}" }
-                                                td { style: "text-align: center; color: var(--text-secondary);", "{a.games}" }
-                                                td { style: "text-align: center; font-weight: 700; color: var(--pastel-yellow);", "{avg_score}" }
-                                                td { style: "text-align: center;", "{acc}" }
-                                                td { style: "text-align: right; color: var(--text-secondary);", "{time}" }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            {ui::text_table(
+                "stats-by-size",
+                &[
+                    ("size", "Size", ColumnKind::Text, Align::Left, 0),
+                    ("games", "Games", ColumnKind::Number, Align::Right, 8),
+                    ("score", "Avg score", ColumnKind::Number, Align::Right, 11),
+                    ("acc", "Avg accuracy", ColumnKind::Text, Align::Right, 14),
+                    ("time", "Avg time", ColumnKind::Text, Align::Right, 10),
+                ],
+                aggs.iter()
+                    .enumerate()
+                    .filter(|(_, a)| a.games > 0)
+                    .map(|(i, a)| {
+                        (
+                            BUCKET_LABELS[i].to_string(),
+                            vec![
+                                BUCKET_LABELS[i].to_string(),
+                                a.games.to_string(),
+                                a.avg_score().to_string(),
+                                a.avg_acc().map(|v| format!("{v}%")).unwrap_or_else(|| "—".into()),
+                                a.avg_time().unwrap_or_else(|| "—".into()),
+                            ],
+                        )
+                    })
+                    .collect(),
+                None,
+            )}
         }
     }
 }
@@ -1524,7 +1556,7 @@ fn match_log_section(rows: &[HistoryRow], mut page: Signal<usize>) -> Element {
                                     span { class: "st-mlog-title", "{r.title}" }
                                     span { class: "muted st-mlog-date", "{date}" }
                                 }
-                                span { class: "st-chip", "{r.grid_size.w}×{r.grid_size.h}" }
+                                {ui::tag(&format!("{}×{}", r.grid_size.w, r.grid_size.h), panel_kit::badge::BadgeTone::Neutral)}
                                 span { class: "st-mlog-time", "{time}" }
                                 span { class: "st-mlog-score", "{r.score}" }
                                 RankBadge { index: rank_idx, label: r.rank.to_string() }
@@ -1534,11 +1566,11 @@ fn match_log_section(rows: &[HistoryRow], mut page: Signal<usize>) -> Element {
                 }
             }
             div { style: "display: flex; align-items: center; justify-content: space-between; gap: .75rem;",
-                button {
-                    class: "app-btn",
+                Button {
+
                     style: "font-size: var(--fs-md);",
                     disabled: at_start,
-                    onclick: move |_| {
+                    on_press: move |_| {
                         let cur = *page.peek();
                         if cur > 0 {
                             page.set(cur - 1);
@@ -1549,11 +1581,11 @@ fn match_log_section(rows: &[HistoryRow], mut page: Signal<usize>) -> Element {
                 span { class: "muted", style: "font-size: var(--fs-2xs); font-family: monospace; text-transform: uppercase;",
                     "{from}–{end} of {total}"
                 }
-                button {
-                    class: "app-btn",
+                Button {
+
                     style: "font-size: var(--fs-md);",
                     disabled: at_end,
-                    onclick: move |_| {
+                    on_press: move |_| {
                         let cur = *page.peek();
                         page.set((cur + 1).min(pages - 1));
                     },
@@ -1601,7 +1633,7 @@ fn legacy_match_log(stats: &CareerStats) -> Element {
                                     }
                                     Link {
                                         to: Route::GameCompleted { id: game.id.clone() },
-                                        class: "app-btn",
+                                        class: "pk-btn",
                                         style: "font-size: var(--fs-md); padding: .25rem .625rem; text-transform: uppercase; font-weight: 700;",
                                         "Review"
                                     }
@@ -1655,33 +1687,9 @@ const STATS_CSS: &str = r#"
     justify-content: center;
     font-size: var(--fs-sm);
 }
-.st-table {
-    width: 100%;
-    text-align: left;
-    border-collapse: collapse;
-}
-.st-thead-row {
-    border-bottom: 1px solid var(--border-app);
-    background: var(--bg-cell-empty);
-}
-.st-thead-row th {
-    padding: .875rem 1rem;
-    font-size: var(--fs-2xs);
-    text-transform: uppercase;
-    letter-spacing: .05em;
-    font-weight: 700;
-    color: var(--text-secondary);
-    font-family: monospace;
-}
-.st-table-row {
-    border-bottom: 1px solid color-mix(in srgb, var(--border-hover) 50%, transparent);
-    font-size: var(--fs-xs);
-    font-family: monospace;
-    transition: all .15s ease;
-}
-.st-table-row:hover { background: color-mix(in srgb, var(--border-hover) 15%, transparent); }
-.st-table-row-me { background: color-mix(in srgb, var(--pastel-yellow) 2%, transparent); font-weight: 700; }
-.st-table-row td { padding: .875rem 1rem; }
+.st-player { display: inline-flex; align-items: center; gap: .375rem; }
+.st-score { font-weight: 900; color: var(--pastel-yellow); }
+.st-row-me { background: color-mix(in srgb, var(--pastel-yellow) 8%, transparent); }
 .st-stat-card {
     padding: 1rem;
     display: flex;
@@ -1783,15 +1791,6 @@ a.st-best-card:hover { border-color: var(--border-hover); }
     font-size: var(--fs-2xs);
     font-family: monospace;
     text-anchor: end;
-}
-.st-chip {
-    font-size: var(--fs-2xs);
-    font-family: monospace;
-    text-transform: uppercase;
-    border: 1px solid var(--border-app);
-    padding: .1rem .35rem;
-    color: var(--text-secondary);
-    flex-shrink: 0;
 }
 .st-mlog-row {
     display: flex;

@@ -4,7 +4,7 @@
 //! merged `/admin` view stays DRY.
 
 use dioxus::prelude::*;
-use panel_kit::badge::{Badge, BadgeKind, BadgeSpec};
+use panel_kit::badge::{Badge, BadgeClickKind, BadgeKind, BadgeSpec};
 
 /// Per-source KPI tile state: `None` = loading, `Err` = fetch/parse failure.
 /// `Ok` carries (value, optional sub-line).
@@ -52,6 +52,8 @@ pub fn job_status_accent(status: &str) -> &'static str {
 pub fn status_badge(value: String, accent: &'static str) -> Element {
     let mut spec = BadgeSpec::new("status", value, BadgeKind::Status);
     spec.small = true;
+    // Read-only: a label, not a control (no button, no tab stop).
+    spec.click_kind = BadgeClickKind::Static;
     rsx! {
         // CSS variables are intentionally the web painter's documented
         // `accent_color` escape hatch; BadgeSpec's portable accent is RGB.
@@ -70,6 +72,7 @@ pub fn status_badge(value: String, accent: &'static str) -> Element {
 pub fn tag_badge(field: &'static str, value: String, accent: Option<&'static str>) -> Element {
     let mut spec = BadgeSpec::new(field, value, BadgeKind::Tag);
     spec.small = true;
+    spec.click_kind = BadgeClickKind::Static;
     rsx! {
         Badge {
             spec,
@@ -97,28 +100,6 @@ pub fn role_accent(role: &str) -> &'static str {
         "ADMIN" => "var(--color-warning)",
         "VIP" => "var(--color-success)",
         _ => "var(--text-secondary)",
-    }
-}
-
-/// Shared table header row: monospace uppercase column labels.
-pub fn table_head(cols: Vec<&'static str>) -> Element {
-    rsx! {
-        thead {
-            tr { style: "font-size: var(--fs-xs);text-transform:uppercase;font-family:monospace",
-                for col in cols {
-                    th { class: "muted", style: "padding:0.75rem 1rem;border-bottom:1px solid var(--border-app)", {col} }
-                }
-            }
-        }
-    }
-}
-
-/// Shared full-width status row for loading/empty table states.
-pub fn table_status_row(colspan: &'static str, text: String) -> Element {
-    rsx! {
-        tr {
-            td { class: "muted", style: "padding:1.5rem 1rem;text-align:center", colspan, {text} }
-        }
     }
 }
 

@@ -1,0 +1,103 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+# Default-deny for the app (and its init containers and seed jobs, which share
+# the selector labels): only the tunnel reaches the app port, only Prometheus
+# the metrics port, and egress is limited to DNS, the database, and the named
+# external hosts. A compromised pod cannot reach the rest of the cluster.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "definitely-not-crosswords.fullname" . }}
+  labels:
+    {{- include "definitely-not-crosswords.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "definitely-not-crosswords.selectorLabels" . | nindent 6 }}
+  ingress:
+    {{- range $np.ingressFrom }}
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .namespace | quote }}
+            {{- toYaml .labels | nindent 12 }}
+      toPorts:
+        - ports:
+            - port: {{ $.Values.service.port | quote }}
+              protocol: TCP
+    {{- end }}
+    # Kubelet liveness/readiness probes come from the node.
+    - fromEntities: ["host"]
+      toPorts:
+        - ports:
+            - port: {{ .Values.service.port | quote }}
+              protocol: TCP
+    {{- if .Values.observability.otel.enabled }}
+    {{- range $np.metricsFrom }}
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .namespace | quote }}
+            {{- toYaml .labels | nindent 12 }}
+      toPorts:
+        - ports:
+            - port: {{ $.Values.observability.otel.port | default 9464 | quote }}
+              protocol: TCP
+    {{- end }}
+    {{- with $np.metricsFromEntities }}
+    # A host-network Prometheus scrapes from the node, not as its own pod.
+    - fromEntities: {{ toJson . }}
+      toPorts:
+        - ports:
+            - port: {{ $.Values.observability.otel.port | default 9464 | quote }}
+              protocol: TCP
+    {{- end }}
+    {{- end }}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          {{- if $np.fqdn }}
+          rules:
+            dns:
+              - matchPattern: "*"
+          {{- end }}
+    {{- with $np.database.labels }}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $.Release.Namespace | quote }}
+            {{- toYaml . | nindent 12 }}
+      toPorts:
+        - ports:
+            - port: {{ $np.database.port | quote }}
+              protocol: TCP
+    {{- end }}
+    {{- if $np.fqdn }}
+    {{- range $np.externalHosts }}
+    - toFQDNs:
+        - matchName: {{ .host | quote }}
+      toPorts:
+        - ports:
+            - port: {{ .port | quote }}
+              protocol: TCP
+    {{- end }}
+    {{- else if $np.externalHosts }}
+    {{- $ports := list }}
+    {{- range $np.externalHosts }}{{- $ports = append $ports (toString .port) }}{{- end }}
+    # Without FQDN rules, external hosts are allowed by port to outside the
+    # cluster only (never to other pods or nodes).
+    - toEntities: ["world"]
+      toPorts:
+        - ports:
+            {{- range ($ports | uniq | sortAlpha) }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+    {{- end }}
+    {{- with $np.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

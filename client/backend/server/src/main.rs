@@ -25,7 +25,7 @@ use crossword_server::{
     auth_routes, checkout,
     ctx::Ctx,
     mailer::Mailer,
-    pg_events, rate_limit,
+    metrics, pg_events, rate_limit,
     routers::{self},
     seo, spa,
     state::{req_auth, AppState},
@@ -42,9 +42,8 @@ use uuid::Uuid;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "info".into()))
-        .init();
+    // Kept alive for the process lifetime: dropping it would stop span export.
+    let _tracer_provider = crossword_server::telemetry::init()?;
 
     let db_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
     // Eight connections is not enough for one pod under multiplayer load: the
@@ -152,12 +151,60 @@ async fn main() -> anyhow::Result<()> {
     if is_local {
         app = app.route("/api/auth/callback/local-dev", post(auth_routes::local_dev));
     }
+    // Count and time every matched API route (route_layer: MatchedPath is set),
+    // and open a span per request for trace export.
+    let app = app
+        .route_layer(axum::middleware::from_fn(metrics::track))
+        // INFO, not tower-http's default DEBUG: the default `info` filter
+        // would drop every request span before it reached the exporter.
+        .route_layer(
+            tower_http::trace::TraceLayer::new_for_http().make_span_with(
+                tower_http::trace::DefaultMakeSpan::new().level(tracing::Level::INFO),
+            ),
+        );
+
+    // Metrics on their own listener, never behind the public tunnel port.
+    metrics::init();
+    let metrics_port = std::env::var("METRICS_PORT").unwrap_or_else(|_| "9464".into());
+    let metrics_listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{metrics_port}")).await?;
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(metrics_listener, metrics::metrics_router()).await {
+            tracing::error!("metrics listener stopped: {e}");
+        }
+    });
+    // Generator dictionary + word embeddings, built in the background.
+    tokio::spawn(routers::generator::warm_caches(pool.clone()));
+    // Admin-count gauge: an unexpected new admin is an alert.
+    {
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(60));
+            loop {
+                tick.tick().await;
+                match sqlx::query_scalar::<_, i64>(
+                    r#"SELECT COUNT(*) FROM "User" WHERE role = 'ADMIN'"#,
+                )
+                .fetch_one(&pool)
+                .await
+                {
+                    Ok(n) => metrics::ADMIN_USERS.set(n),
+                    Err(e) => tracing::warn!("admin count for metrics failed: {e}"),
+                }
+            }
+        });
+    }
+    let turnstile =
+        crossword_server::turnstile::Turnstile::from_env().map_err(anyhow::Error::msg)?;
+    if !turnstile.enabled() && !is_local {
+        tracing::warn!("Turnstile is not configured: sign-up, login and reset have no bot check");
+    }
     let app = app.with_state(AppState {
         pool,
         auth,
         events,
         mailer: Mailer::from_env(&env),
         env: env.clone(),
+        turnstile,
     });
 
     // Optionally serve the built wasm frontend on the same origin, so the
@@ -262,6 +309,12 @@ async fn reap_stale_jobs(pool: &PgPool) {
 /// generation is logged and skipped, never aborting the whole run. Called from
 /// `main()` when `SEED_GAMES_COUNT` is set; the process exits afterwards.
 async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
+    // Database time, so "created in this run" does not depend on clock skew
+    // between this pod and Postgres; `timestamp` like the "createdAt" column,
+    // carried as text (sqlx is built without chrono support).
+    let run_started: String = sqlx::query_scalar("SELECT now()::timestamp::text")
+        .fetch_one(&pool)
+        .await?;
     // Ensure the Platform system user exists (id is a text PK). It must be role
     // ADMIN so the generator's quota check is bypassed, and must exist before any
     // generation so the Game.createdById FK is satisfiable.
@@ -287,16 +340,113 @@ async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
             .filter(|t| !t.is_empty())
             .collect(),
         _ => [
-            "animals",
-            "science",
-            "music",
-            "history",
-            "food",
-            "sports",
-            "geography",
-            "movies",
-            "space",
-            "nature",
+            "Lighthouses and the Sea",
+            "Jazz and Swing Music",
+            "Volcanoes",
+            "Greek Mythology",
+            "Night Sky",
+            "Board Games",
+            "Tea Around the World",
+            "Ancient Egypt",
+            "The Circus",
+            "Rainforest Animals",
+            "Famous Inventors",
+            "World Capitals",
+            "Ocean Life",
+            "Classic Novels",
+            "Space Exploration",
+            "National Parks",
+            "Musical Instruments",
+            "Weather Wonders",
+            "Dinosaurs",
+            "The Solar System",
+            "Baking Basics",
+            "Garden Flowers",
+            "Winter Sports",
+            "Art Movements",
+            "Famous Bridges",
+            "Wild West",
+            "Renaissance Italy",
+            "Birds of Prey",
+            "The Human Body",
+            "Folklore and Fairies",
+            "Railways",
+            "Desert Life",
+            "Tropical Islands",
+            "Ancient Greece",
+            "The Middle Ages",
+            "Coffee Culture",
+            "Famous Scientists",
+            "World Rivers",
+            "Marine Mammals",
+            "The Olympics",
+            "Shakespeare",
+            "Color and Design",
+            "Robots",
+            "Castle Life",
+            "Rainy Day Activities",
+            "Harvest Festivals",
+            "World Cuisines",
+            "Famous Explorers",
+            "Trees and Forests",
+            "The Moon",
+            "Comedy Classics",
+            "Maps and Cartography",
+            "Mythical Creatures",
+            "The Arctic",
+            "City Skylines",
+            "Famous Painters",
+            "Healthy Habits",
+            "Garden Birds",
+            "Ancient Rome",
+            "Puzzles and Riddles",
+            "Summer Holidays",
+            "Fairy Tales",
+            "The Deep Sea",
+            "Science Fiction",
+            "Famous Leaders",
+            "Canyon Country",
+            "The Alphabet",
+            "Freshwater Lakes",
+            "Space Missions",
+            "Dance Styles",
+            "The Seaside",
+            "Medieval Legends",
+            "Famous Buildings",
+            "Cheese Around the World",
+            "Tennis",
+            "Theater Terms",
+            "Clouds",
+            "Chocolate",
+            "World Wonders",
+            "Pond Life",
+            "Autumn Colors",
+            "Famous Composers",
+            "The Farm",
+            "Volleyball",
+            "Ancient China",
+            "Rocks and Minerals",
+            "The Jungle",
+            "Famous Poets",
+            "Kitchen Tools",
+            "National Flags",
+            "The Renaissance",
+            "Bicycles",
+            "Spring Gardens",
+            "Wildflowers",
+            "The Silk Road",
+            "Space Telescopes",
+            "Famous Detectives",
+            "Household Pets",
+            "The Great Lakes",
+            "Winter Weather",
+            "World Museums",
+            "Sailing",
+            "The Piano",
+            "Fossils",
+            "Famous Journeys",
+            "Picnic Foods",
+            "The Night Garden",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -305,6 +455,27 @@ async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
     if topics.is_empty() {
         anyhow::bail!("no seed topics available");
     }
+    let used_titles: std::collections::HashSet<String> =
+        sqlx::query_scalar(r#"SELECT title FROM "Game" WHERE "createdById" = 'platform-system'"#)
+            .fetch_all(&pool)
+            .await?
+            .into_iter()
+            .map(|title: String| title.to_lowercase())
+            .collect();
+    let mut available: Vec<String> = topics
+        .iter()
+        .filter(|t| !used_titles.contains(&t.to_lowercase()))
+        .cloned()
+        .collect();
+    if available.is_empty() {
+        available = topics.clone();
+    }
+    let offset = (chrono::Utc::now()
+        .timestamp_nanos_opt()
+        .unwrap_or_default()
+        .unsigned_abs() as usize)
+        % available.len();
+    available.rotate_left(offset);
 
     tracing::info!(
         "seeding {count} platform games across {} topics",
@@ -314,37 +485,45 @@ async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
     // No live client; generation progress events are discarded.
     let noop_emit: Arc<dyn Fn(Value) + Send + Sync> = Arc::new(|_| {});
 
-    for i in 0..count {
-        let topic = &topics[i % topics.len()];
-        tracing::info!("seed {}/{count}: generating topic '{topic}'", i + 1);
-        // Give platform games a clean title ("Animals") rather than the generator
-        // default ("Generated: animals").
-        let title = {
+    let inputs: Vec<Value> = (0..count)
+        .map(|i| {
+            let topic = &available[i % available.len()];
+            tracing::info!("seed {}/{count}: topic '{topic}'", i + 1);
+            // Curated themes are already title-cased; capitalise custom ones
+            // ("animals" -> "Animals") instead of "Generated: animals".
             let mut c = topic.chars();
-            match c.next() {
+            let title = match c.next() {
                 Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
                 None => topic.to_string(),
-            }
-        };
-        let input = json!({ "params": { "topic": topic }, "title": title });
-        // run_generation returns () and handles its own errors internally as
-        // `failed` events (swallowed by noop_emit), so seeding is best-effort:
-        // a topic that yields no grid simply produces no Game row.
-        routers::generator::run_generation(
-            pool.clone(),
-            platform_user.clone(),
-            input,
-            noop_emit.clone(),
-        )
-        .await;
-    }
+            };
+            json!({ "params": { "topic": topic }, "title": title })
+        })
+        .collect();
+    // Generations share the cached dictionary and word embeddings; two at a
+    // time keeps the solver pool busy without starving the API. Each
+    // generation handles its own errors as `failed` events (swallowed by
+    // noop_emit), so seeding is best-effort: a topic that yields no grid
+    // simply produces no Game row.
+    routers::generator::batch::run_generation_batch(
+        pool.clone(),
+        platform_user,
+        inputs,
+        noop_emit,
+        2,
+    )
+    .await;
 
-    // Publish exactly the platform's freshly-generated (still unpublished) games.
-    // rows_affected is the end-to-end signal that seeding actually produced games.
+    // Publish only the games this run generated. Older unpublished platform
+    // games were taken down on purpose (duplicates, an admin's Unpublish) and
+    // must stay down; publishing every unpublished platform game re-published
+    // them each week. rows_affected is the end-to-end signal that seeding
+    // actually produced games.
     let published = sqlx::query(
         r#"UPDATE "Game" SET published = true, "updatedAt" = now()
-           WHERE "createdById" = 'platform-system' AND published = false"#,
+           WHERE "createdById" = 'platform-system' AND published = false
+             AND "createdAt" >= $1::timestamp"#,
     )
+    .bind(run_started)
     .execute(&pool)
     .await?
     .rows_affected();
@@ -360,6 +539,8 @@ async fn config(State(st): State<AppState>) -> Json<Value> {
     let env = st.env.as_str();
     Json(json!({
         "environment": env,
+        // Public Turnstile key for the sign-up/login/reset widget; null = off.
+        "turnstileSiteKey": st.turnstile.site_key(),
         // Workspace version (bumped by release-plz). The e2e canary polls this
         // after a release to know when Flux has actually rolled the new image.
         "version": env!("CARGO_PKG_VERSION"),
@@ -450,14 +631,32 @@ async fn trpc_post(
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
     let input = body.get("0").cloned().unwrap_or(Value::Null);
+    let ip = auth_routes::client_ip(&headers);
+    let email = input
+        .get("email")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_lowercase());
+    // Bot check on the anonymous forms, before the mail limit so tokenless
+    // bots cannot use up a victim's mail budget either.
+    if matches!(proc.as_str(), "user.signup" | "user.requestPasswordReset") {
+        let token = input.get("turnstileToken").and_then(|v| v.as_str());
+        if st.turnstile.verify(token, &ip).await.is_err() {
+            if proc == "user.signup" {
+                metrics::SIGNUPS
+                    .with_label_values(&["captcha_failed"])
+                    .inc();
+            }
+            metrics::security_event("captcha_failed", &ip, email.as_deref());
+            return envelope(Err("CAPTCHA_FAILED".to_string()));
+        }
+    }
     // Mail-sending procedures take the recipient-keyed limit from `rate_limit`.
     if rate_limit::is_mail_proc(&proc) {
-        let recipient = input
-            .get("email")
-            .and_then(|v| v.as_str())
-            .map(|s| s.trim().to_lowercase())
-            .unwrap_or_default();
+        let recipient = email.clone().unwrap_or_default();
         if !rate_limit::mail().allow(&recipient) {
+            if proc == "user.signup" {
+                metrics::SIGNUPS.with_label_values(&["rejected"]).inc();
+            }
             return envelope(Err("RATE_LIMITED".to_string()));
         }
     }
@@ -467,7 +666,29 @@ async fn trpc_post(
         events: st.events.clone(),
         mailer: st.mailer.clone(),
     };
-    envelope(routers::dispatch(&proc, &input, &ctx).await)
+    let result = routers::dispatch(&proc, &input, &ctx).await;
+    match proc.as_str() {
+        "user.signup" => {
+            let outcome = if result.is_ok() {
+                "created"
+            } else {
+                "rejected"
+            };
+            metrics::SIGNUPS.with_label_values(&[outcome]).inc();
+            if result.is_ok() {
+                metrics::security_event("signup", &ip, email.as_deref());
+            }
+        }
+        "user.requestPasswordReset" => {
+            metrics::PASSWORD_RESET_REQUESTS.inc();
+            metrics::security_event("password_reset_requested", &ip, email.as_deref());
+        }
+        "user.setRole" if result.is_ok() && input["role"].as_str() == Some("ADMIN") => {
+            metrics::security_event("admin_role_granted", &ip, None);
+        }
+        _ => {}
+    }
+    envelope(result)
 }
 
 // ── tRPC WebSocket subscriptions ─────────────────────────────────────────────

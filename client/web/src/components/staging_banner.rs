@@ -10,6 +10,7 @@
 use crate::store::use_app_state;
 use dioxus::prelude::*;
 use gloo_storage::{LocalStorage, Storage};
+use panel_kit::widgets::button::Button;
 
 /// Pre-filled "new issue" URL, labelled `staging` so reports from here are
 /// distinguishable from prod. KISS — just a link to GitHub's issue form.
@@ -25,7 +26,7 @@ const STAGING_CSS: &str = r#"
   justify-content: center; flex-wrap: wrap; border-bottom: 1px solid var(--border-app); }
 .staging-banner b { color: var(--text-primary); }
 .staging-dismiss { position: relative; background: none; border: none; color: var(--text-secondary);
-  font-weight: 700; cursor: pointer; padding: 0 .5rem; font-size: var(--fs-xs); min-height: 44px; }
+  font-weight: 700; cursor: pointer; padding: 0 .5rem; font-size: var(--fs-xs); min-height: 44px; min-width: 44px; }
 .staging-dismiss:hover { color: var(--text-primary); }
 /* Mobile: the full beta-price sentence plus a 44px dismiss wrap the banner to
    five lines (~130px) and push the play board past a phone viewport. Collapse
@@ -62,10 +63,10 @@ pub fn StagingBanner() -> Element {
                 style: "font-weight:bold;text-decoration:underline;white-space:nowrap",
                 "Report a bug →"
             }
-            button {
-                class: "staging-dismiss",
+            Button {
+                class: "pk-btn staging-dismiss",
                 aria_label: "Dismiss",
-                onclick: move |_| {
+                on_press: move |_| {
                     let _ = LocalStorage::set("staging_dismissed", true);
                     let mut dismissed = state.banner_dismissed;
                     dismissed.set(true);

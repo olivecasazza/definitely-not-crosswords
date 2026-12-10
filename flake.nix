@@ -5,6 +5,10 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     sops-nix.url = "github:Mic92/sops-nix";
+    hydra-src = {
+      url = "github:olivecasazza/hydra/4060fb888f85b3c273ac56cae665e7c99e99fe1c";
+      flake = false;
+    };
     # The Rust workspace (crossword-server / crossword-web / crossword-desktop)
     # is its own flake; this one consumes its packages for deployment.
     client.url = "path:./client";
@@ -17,14 +21,20 @@
       flake-utils,
       sops-nix,
       client,
+      hydra-src,
     }:
-    flake-utils.lib.eachDefaultSystem (
-      system:
-      let
-        pkgs = import nixpkgs {
-          inherit system;
-          config.allowUnfree = true;
-        };
+    let
+      systems = flake-utils.lib.defaultSystems;
+      ci = import "${hydra-src}/lib/ci.nix" {
+        inherit (nixpkgs) lib;
+      };
+      buildFor =
+        system:
+        let
+          pkgs = import nixpkgs {
+            inherit system;
+            config.allowUnfree = true;
+          };
 
         # DEF-317: `client` is a `path:` input, and a `path:` input carries
         # NEITHER `rev` NOR `dirtyRev` — only `sourceInfo`/`narHash`. So the
@@ -131,14 +141,15 @@
         };
 
         # buildbot-nix evaluates `.#checks.<system>` per PR and reports a GitHub
-        # commit status for each; GitHub Actions runs no Nix. The four
-        # deliverables, the deployable image, and the migration gate.
+        # commit status for each; GitHub Actions runs no Nix checks. The four
+        # deliverables, the deployable image, migration gate, and the canonical
+        # client workspace checks all live in this root projection.
         #
         # x86_64-linux only: the buildbot workers are all x86_64-linux, and the
         # other systems' checks fail at eval time (the client's fileset `src` is
         # built during evaluation and no darwin/aarch64 builder exists), so they
         # only produced red statuses. Packages for other systems are unaffected.
-        checks = nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+        checks = {
           inherit
             crossword-server
             crossword-web
@@ -146,6 +157,87 @@
             crossword-desktop
             dockerImage
             ;
+
+          # Keep Buildbot's root projection on the exact derivations owned by
+          # the client flake. These are aliases, not duplicate recipes: Nix
+          # shares each derivation with the nested package/check graph.
+          inherit (clientFor.checks)
+            cargo-fmt
+            cargo-clippy
+            cargo-clippy-web
+            cargo-test
+            cargo-test-server
+            cargo-audit
+            cargo-deny
+            ;
+
+          # Hand-rolled controls where panel-kit has one (raw buttons, tables,
+          # unstyled inputs, Buttons whose class drops pk-btn, retired class
+          # names). Rules and the `// ui-lint: allow <reason>` escape hatch:
+          # scripts/check-ui-components.py.
+          ui-components =
+            pkgs.runCommand "ui-components"
+              {
+                nativeBuildInputs = [ pkgs.python3 ];
+                src = ./client/web/src;
+                script = ./scripts/check-ui-components.py;
+              }
+              ''
+                cp -r $src src
+                python3 $script src
+                touch $out
+              '';
+
+          # The Helm chart: lint, render with defaults and with every optional
+          # feature on (network policy, metrics, alerts), and unit-test the
+          # alert rules with promtool (charts/tests/prometheusrule.test.yaml).
+          chart =
+            pkgs.runCommand "chart-checks"
+              {
+                nativeBuildInputs = [
+                  pkgs.kubernetes-helm
+                  pkgs.yq-go
+                  pkgs.prometheus.cli
+                ];
+                chart = ./charts/definitely-not-crosswords;
+                tests = ./charts/tests;
+              }
+              ''
+                set -euo pipefail
+                cp -r $chart chart && chmod -R u+w chart
+                helm lint chart
+                helm template definitely-not-crosswords chart -n apps > defaults.yaml
+                helm template definitely-not-crosswords chart -n apps \
+                  --set observability.otel.enabled=true \
+                  --set observability.serviceMonitor.enabled=true \
+                  --set observability.alerts.enabled=true \
+                  --set networkPolicy.enabled=true \
+                  --set networkPolicy.database.labels.app=postgres \
+                  --set observability.tracing.endpoint=http://tempo:4317 \
+                  --set turnstile.existingSecret=app-secrets > full.yaml
+                for var in TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY; do
+                  [ "$(yq "select(.kind == \"Deployment\") | .spec.template.spec.containers[0].env[] | select(.name == \"$var\") | .valueFrom.secretKeyRef.name" full.yaml)" = app-secrets ] \
+                    || { echo "$var not read from turnstile.existingSecret"; exit 1; }
+                done
+                # A site key without the secret's location must not render.
+                ! helm template definitely-not-crosswords chart -n apps --set turnstile.siteKey=k >/dev/null 2>&1 \
+                  || { echo "turnstile.siteKey rendered without turnstile.existingSecret"; exit 1; }
+                [ "$(yq 'select(.kind == "Deployment") | .spec.template.spec.containers[0].env[] | select(.name == "OTEL_EXPORTER_OTLP_ENDPOINT") | .value' full.yaml)" = "http://tempo:4317" ] \
+                  || { echo "tracing endpoint not passed to the server"; exit 1; }
+                ! grep -q OTEL_EXPORTER_OTLP_ENDPOINT defaults.yaml \
+                  || { echo "tracing env rendered with default values"; exit 1; }
+                for kind in CiliumNetworkPolicy PrometheusRule ServiceMonitor; do
+                  [ "$(yq "select(.kind == \"$kind\") | .kind" full.yaml)" = "$kind" ] \
+                    || { echo "full render lacks $kind"; exit 1; }
+                  [ -z "$(yq "select(.kind == \"$kind\") | .kind" defaults.yaml)" ] \
+                    || { echo "$kind rendered with default values"; exit 1; }
+                done
+                yq 'select(.kind == "PrometheusRule") | .spec' full.yaml > rules.yaml
+                promtool check rules rules.yaml
+                cp $tests/prometheusrule.test.yaml .
+                promtool test rules prometheusrule.test.yaml
+                touch $out
+              '';
 
           # The client flake's dev-shell/Paperclip environment proof. Surfaced
           # here because buildbot evaluates the ROOT flake's `.#checks`; the
@@ -206,6 +298,58 @@
                 pg_ctl -w stop >/dev/null
                 touch $out
               '';
+
+          # The pages, measured in a real browser: the real server and bundle
+          # against a throwaway Postgres holding e2e/layout/fixture.sql (long
+          # names and titles on purpose), every page at phone, tablet and
+          # desktop widths in both themes. Fails on a clipped table header, a
+          # control under 44px, overlapping controls, a collapsed table, or an
+          # app that does not boot. Rules and exemptions: e2e/layout/probe.py.
+          # Fonts are the sandbox's (no network for Google Fonts), so a check
+          # that passes here has slack, not a pixel match, against production.
+          layout =
+            pkgs.runCommand "layout"
+              {
+                nativeBuildInputs = [
+                  pkgs.postgresql
+                  (pkgs.python3.withPackages (p: [ p.playwright ]))
+                ];
+                PLAYWRIGHT_BROWSERS_PATH = pkgs.playwright-driver.browsers;
+                PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "true";
+                FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+                fixture = ./e2e/layout/fixture.sql;
+                probe = ./e2e/layout/probe.py;
+              }
+              ''
+                set -euo pipefail
+                export HOME=$TMPDIR
+                export PGDATA=$TMPDIR/pg PGHOST=127.0.0.1 PGPORT=54330
+                initdb -U ci --auth=trust >/dev/null
+                pg_ctl -o "-k $TMPDIR -c listen_addresses=127.0.0.1 -p $PGPORT" -w start >/dev/null
+                createdb -U ci ci
+                export DATABASE_URL="postgresql://ci@127.0.0.1:$PGPORT/ci"
+                ${crossword-tools}/bin/migrate >/dev/null
+                psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f $fixture
+
+                APP_ENV=local LOCAL_ADMIN_EMAIL=admin@fixtures.casazza.io \
+                  NEXTAUTH_SECRET=layout-check-secret-0123456789abcdef0123456789 \
+                  WEB_DIST=${crossword-web} PORT=3311 METRICS_PORT=39466 \
+                  ${crossword-server}/bin/crossword-server > server.log 2>&1 &
+                server=$!
+                for _ in $(seq 1 120); do
+                  grep -q 'listening on' server.log && break
+                  kill -0 $server || { cat server.log; exit 1; }
+                  sleep 0.5
+                done
+                grep -q 'listening on' server.log || { echo "server never listened"; cat server.log; exit 1; }
+
+                status=0
+                BASE_URL=http://127.0.0.1:3311 python3 $probe || status=$?
+                kill $server
+                pg_ctl -w stop >/dev/null
+                [ $status -eq 0 ] || { tail -n 40 server.log; exit $status; }
+                touch $out
+              '';
         };
 
         # App development happens in the Rust workspace: `nix develop ./client`.
@@ -226,6 +370,21 @@
             fi
           '';
         };
-      }
-    );
+      };
+    perSystem = nixpkgs.lib.genAttrs systems buildFor;
+    ciOutputs = ci.mkOutputs {
+      inherit systems;
+      packageSystems = systems;
+      checkSystems = [ "x86_64-linux" ];
+      # Hydra's deployed machine pool is x86_64-linux; package/check systems
+      # remain unchanged for local/development consumers.
+      hydraSystems = [ "x86_64-linux" ];
+      buildFor = system: perSystem.${system};
+    };
+  in
+  (flake-utils.lib.eachDefaultSystem (
+    system: {
+      inherit (perSystem.${system}) buildSha devShells;
+    }
+  )) // ciOutputs;
 }

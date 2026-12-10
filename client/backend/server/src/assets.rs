@@ -7,12 +7,20 @@ use axum::{
 use std::task::{Context as TaskContext, Poll};
 
 /// Stamps `Cache-Control: public, max-age=31536000, immutable` on `/_assets/*`
-/// responses ONLY when the inner service answered 200. Defends the edge cache
-/// against poisoning: a transient 404 (asset mid-deploy, WEB_DIST mismatch) must
-/// never be advertised as immutable, or the edge turns a seconds-long blip into a
-/// year-long cached 404 and the front door blanks for every visitor whose PoP
-/// holds the bad object (DEF-140/145/152). Non-200 responses pass through with
-/// whatever ServeDir set (typically none), so the edge revalidates them.
+/// responses ONLY when the inner service answered 200, and `no-store` on
+/// errors (4xx/5xx). Defends the edge cache against poisoning: a transient 404
+/// (asset mid-deploy, WEB_DIST mismatch) must never be advertised as immutable,
+/// or the edge turns a seconds-long blip into a year-long cached 404 and the
+/// front door blanks for every visitor whose PoP holds the bad object
+/// (DEF-140/145/152).
+///
+/// Leaving the error with no `Cache-Control` is not enough: Cloudflare then
+/// applies its default 404 TTL (minutes) to a `.js` path. During a rolling
+/// update the new shell names a new content-hash and some asset requests still
+/// land on an old pod, which 404s; that 404 was stored and served to every
+/// visitor at the PoP until it expired, so the app failed to boot after each
+/// deploy. `no-store` keeps the blip as short as the rollout. A 304 is left
+/// alone: its headers refresh the stored 200, which must stay immutable.
 #[derive(Clone, Copy)]
 pub struct CacheControlOnOkLayer;
 
@@ -51,11 +59,17 @@ where
         let fut = self.inner.call(req);
         futures_util::FutureExt::map(fut, |res| {
             res.map(|mut resp| {
-                if resp.status() == StatusCode::OK {
-                    resp.headers_mut().insert(
-                        header::CACHE_CONTROL,
-                        HeaderValue::from_static("public, max-age=31536000, immutable"),
-                    );
+                let status = resp.status();
+                let value = if status == StatusCode::OK {
+                    Some("public, max-age=31536000, immutable")
+                } else if status.is_client_error() || status.is_server_error() {
+                    Some("no-store")
+                } else {
+                    None
+                };
+                if let Some(value) = value {
+                    resp.headers_mut()
+                        .insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
                 }
                 resp
             })
@@ -65,9 +79,9 @@ where
 
 #[cfg(test)]
 mod tests {
-    //! DEF-152 acceptance criterion 3: errors are not immutable. These prove
-    //! `CacheControlOnOkLayer` stamps `immutable` on a real 200 but not on a
-    //! 404, against a real ServeDir over a WEB_DIST-shaped tree.
+    //! DEF-152 acceptance criterion 3: errors are never cached. These prove
+    //! `CacheControlOnOkLayer` stamps `immutable` on a real 200 and `no-store`
+    //! on a 404, against a real ServeDir over a WEB_DIST-shaped tree.
 
     use super::*;
     use std::fs;
@@ -116,37 +130,29 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn missing_asset_is_not_immutable() {
+    /// The edge must store neither kind of 404: not for a year (`immutable`),
+    /// and not for its default 404 TTL either (no header at all).
+    async fn assert_not_stored(uri: &str) {
         let dist = web_dist();
-        let (status, headers) = get(svc(&dist), "/deadbeefdeadbeef/nope.js").await;
+        let (status, headers) = get(svc(&dist), uri).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-        let cc = headers
-            .get(header::CACHE_CONTROL)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        assert!(
-            !cc.contains("immutable"),
-            "a 404 must never be advertised as immutable (got Cache-Control: {cc:?})",
-        );
-        assert!(
-            !cc.contains("31536000"),
-            "a 404 must not carry the year-long max-age (got Cache-Control: {cc:?})",
+        assert_eq!(
+            headers
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store"),
+            "a 404 under /_assets must be no-store",
         );
     }
 
     #[tokio::test]
-    async fn missing_hash_dir_is_not_immutable() {
-        let dist = web_dist();
-        let (status, headers) = get(svc(&dist), "/ffffffffffffffff/crossword-web.js").await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        let cc = headers
-            .get(header::CACHE_CONTROL)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        assert!(
-            !cc.contains("immutable") && !cc.contains("31536000"),
-            "a 404 under an unknown content-hash must not be cached long-term (got {cc:?})",
-        );
+    async fn missing_asset_is_not_stored() {
+        assert_not_stored("/deadbeefdeadbeef/nope.js").await;
+    }
+
+    /// The deploy race: the shell names a content-hash this pod does not have.
+    #[tokio::test]
+    async fn missing_hash_dir_is_not_stored() {
+        assert_not_stored("/ffffffffffffffff/crossword-web.js").await;
     }
 }

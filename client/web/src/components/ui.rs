@@ -3,6 +3,8 @@
 
 use crate::store::use_app_state;
 use dioxus::prelude::*;
+use panel_kit::widgets::button::Button;
+use panel_kit_core::widgets::data_table::{Align, ColumnKind};
 
 /// Global toast stack, rendered once in the shell. Desktop: top-right.
 /// Mobile: bottom-center. Queue via `AppState::toast(severity, msg)`;
@@ -53,11 +55,11 @@ pub fn ConfirmModal(
                 h2 { class: "confirm-modal-title", "{title}" }
                 p { class: "muted confirm-modal-body", "{body}" }
                 div { class: "confirm-modal-actions",
-                    button { id: "modal-cancel", class: "app-btn", onclick: move |_| on_cancel.call(()), "Cancel" }
-                    button {
-                        class: "app-btn confirm-modal-danger",
+                    Button { id: "modal-cancel",  on_press: move |_| on_cancel.call(()), "Cancel" }
+                    Button {
+                        class: "pk-btn confirm-modal-danger",
                         disabled: busy,
-                        onclick: move |_| on_confirm.call(()),
+                        on_press: move |_| on_confirm.call(()),
                         "{confirm_label}"
                     }
                 }
@@ -80,11 +82,11 @@ pub fn Drawer(title: String, on_close: EventHandler<()>, children: Element) -> E
                 onclick: move |e| e.stop_propagation(),
                 div { class: "drawer-head",
                     span { class: "drawer-title", "{title}" }
-                    button {
+                    Button {
                         id: "drawer-close",
-                        class: "drawer-close",
+                        class: "pk-btn drawer-close",
                         aria_label: "Close",
-                        onclick: move |_| on_close.call(()),
+                        on_press: move |_| on_close.call(()),
                         "✕"
                     }
                 }
@@ -180,11 +182,11 @@ pub fn SectionTabs(tabs: Vec<String>, active: usize, on_select: EventHandler<usi
     rsx! {
         div { class: "section-tabs", role: "tablist",
             for (i, t) in tabs.into_iter().enumerate() {
-                button {
-                    class: if i == active { "section-tab section-tab-active" } else { "section-tab" },
+                Button {
+                    pressed: Some(i == active),
                     role: "tab",
                     aria_selected: i == active,
-                    onclick: move |_| on_select.call(i),
+                    on_press: move |_| on_select.call(i),
                     "{t}"
                 }
             }
@@ -205,6 +207,81 @@ pub fn SquarePulse() -> Element {
                     style: "animation-delay: {(i % 5 + i / 5) * 80}ms;",
                 }
             }
+        }
+    }
+}
+
+/// A small read-only panel-kit badge for a status or marker ("you", "draft",
+/// a grid size). `Static` paints it as a label: no button, no tab stop.
+pub fn tag(value: &str, tone: panel_kit::badge::BadgeTone) -> Element {
+    use panel_kit::badge::{Badge, BadgeClickKind, BadgeKind, BadgeSpec, BadgeVariant};
+    let spec = BadgeSpec {
+        small: true,
+        click_kind: BadgeClickKind::Static,
+        ..BadgeSpec::new("tag", value, BadgeKind::Generic).with_tone(tone, BadgeVariant::Outline)
+    };
+    rsx! { Badge { spec, on_action: move |_| {} } }
+}
+
+/// A column: key, title, kind, alignment, fixed width in `ch` (0: flexible).
+pub type Col = (&'static str, &'static str, ColumnKind, Align, u16);
+
+/// A text table from columns and `(row id, cells)` on panel-kit's DataTable:
+/// sorting, filtering and keyboard rows, and a header never clipped by a
+/// short width.
+pub fn text_table(
+    name: &str,
+    cols: &[Col],
+    rows: Vec<(String, Vec<String>)>,
+    on_row: Option<EventHandler<String>>,
+) -> Element {
+    use panel_kit::widgets::data_table::{
+        Control, DataColumnSpec, DataTable, TableData, TableDefaults, Value,
+    };
+    let columns: Vec<DataColumnSpec> = cols
+        .iter()
+        .map(|&(key, title, kind, align, ch)| {
+            let mut col = DataColumnSpec::new(key, title).align(align);
+            col.kind = kind;
+            if ch > 0 {
+                col = col.width(format!("{ch}ch"));
+            }
+            col
+        })
+        .collect();
+    let mut builder = TableData::builder(&columns);
+    for (id, cells) in &rows {
+        builder.row(
+            id,
+            columns.iter().zip(cells).map(|(c, v)| match c.kind {
+                ColumnKind::Number => v
+                    .parse::<f64>()
+                    .map(Value::Number)
+                    .unwrap_or(Value::Text(v)),
+                _ => Value::Text(v),
+            }),
+        );
+    }
+    let data = builder.build();
+    let cell = move |(row, col): (usize, usize)| -> Element {
+        let text = rows
+            .get(row)
+            .and_then(|(_, c)| c.get(col))
+            .cloned()
+            .unwrap_or_default();
+        rsx! { "{text}" }
+    };
+    rsx! {
+        DataTable {
+            id: "{name}",
+            label: "{name}",
+            columns,
+            data,
+            cell: cell,
+            defaults: TableDefaults::default(),
+            toolbar: vec![Control::Quick, Control::Tally],
+            on_row,
+            empty: rsx! { span { class: "muted", "Nothing here yet." } },
         }
     }
 }

@@ -9,6 +9,7 @@
 use crate::components::auth_layout::AuthLayout;
 use crate::net;
 use dioxus::prelude::*;
+use panel_kit::widgets::button::Button;
 use serde_json::json;
 use wasm_bindgen_futures::spawn_local;
 
@@ -66,6 +67,11 @@ pub fn ResetPassword() -> Element {
     // Set by the "Send me a new link" button: render the request form even
     // though the URL carries a (dead) token.
     let mut request_mode = use_signal(|| false);
+    let site_key = crate::store::use_app_state()
+        .config
+        .read()
+        .as_ref()
+        .and_then(|c| c.turnstile_site_key.clone());
 
     let request_submit = move |e: Event<FormData>| {
         e.prevent_default();
@@ -74,17 +80,21 @@ pub fn ResetPassword() -> Element {
             error.set("Enter the email you signed up with.".into());
             return;
         }
+        let captcha = crate::components::turnstile::token();
         spawn_local(async move {
             loading.set(true);
             error.set(String::new());
             match net::mutation_as::<serde_json::Value>(
                 "user.requestPasswordReset",
-                Some(json!({ "email": email })),
+                Some(json!({ "email": email, "turnstileToken": captcha })),
             )
             .await
             {
                 Ok(_) => done.set(true),
-                Err(e) => error.set(e),
+                Err(e) => {
+                    error.set(crate::components::turnstile::explain(e));
+                    crate::components::turnstile::reset();
+                }
             }
             loading.set(false);
         });
@@ -149,7 +159,7 @@ pub fn ResetPassword() -> Element {
                     } else {
                         p { style: "margin: 0;", "Password updated. Sign in with your new password." }
                     }
-                    Link { to: crate::Route::Login {}, class: "app-btn app-btn-active", style: "text-align: center;", "Sign In" }
+                    Link { to: crate::Route::Login {}, class: "pk-btn primary", style: "text-align: center;", "Sign In" }
                 }
             } else if *expired.read() && !in_request {
                 div { style: "display: flex; flex-direction: column; gap: 1rem;",
@@ -161,10 +171,10 @@ pub fn ResetPassword() -> Element {
                     p { class: "muted auth-note",
                         "This reset link is invalid, expired, or has already been used."
                     }
-                    button {
+                    Button {
                         r#type: "button",
-                        class: "app-btn app-btn-active auth-submit",
-                        onclick: move |_| {
+                        class: "pk-btn primary auth-submit",
+                        on_press: move |_| {
                             error.set(String::new());
                             request_mode.set(true);
                         },
@@ -187,7 +197,7 @@ pub fn ResetPassword() -> Element {
                         label { r#for: "new-password", class: "auth-label", "New Password" }
                         input {
                             id: "new-password",
-                            class: "app-input auth-field",
+                            class: "pk-input auth-field",
                             r#type: "password",
                             autocomplete: "new-password",
                             value: "{password}",
@@ -198,16 +208,17 @@ pub fn ResetPassword() -> Element {
                         label { r#for: "confirm-password", class: "auth-label", "Confirm Password" }
                         input {
                             id: "confirm-password",
-                            class: "app-input auth-field",
+                            class: "pk-input auth-field",
                             r#type: "password",
                             autocomplete: "new-password",
                             value: "{confirm}",
                             oninput: move |e| confirm.set(e.value()),
                         }
                     }
-                    button {
+                    Button {
+                        on_press: move |_| {},
                         r#type: "submit",
-                        class: "app-btn app-btn-active auth-submit",
+                        class: "pk-btn primary auth-submit",
                         disabled: *loading.read(),
                         if *loading.read() { "Saving..." } else { "Set New Password" }
                     }
@@ -228,16 +239,18 @@ pub fn ResetPassword() -> Element {
                         label { r#for: "reset-email", class: "auth-label", "Email" }
                         input {
                             id: "reset-email",
-                            class: "app-input auth-field",
+                            class: "pk-input auth-field",
                             r#type: "email",
                             autocomplete: "email",
                             value: "{email}",
                             oninput: move |e| email.set(e.value()),
                         }
                     }
-                    button {
+                    crate::components::turnstile::Turnstile { site_key: site_key.clone() }
+                    Button {
+                        on_press: move |_| {},
                         r#type: "submit",
-                        class: "app-btn app-btn-active auth-submit",
+                        class: "pk-btn primary auth-submit",
                         disabled: *loading.read(),
                         if *loading.read() { "Sending..." } else { "Send Reset Link" }
                     }

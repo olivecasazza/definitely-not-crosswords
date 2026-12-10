@@ -2,6 +2,7 @@ use crate::components::auth_layout::AuthLayout;
 use crate::components::ui::SquarePulse;
 use crate::net;
 use dioxus::prelude::*;
+use panel_kit::widgets::button::Button;
 use serde_json::json;
 use wasm_bindgen_futures::spawn_local;
 
@@ -182,7 +183,7 @@ pub fn VerifyEmail() -> Element {
                         }
                         Link {
                             to: crate::Route::Login {},
-                            class: "app-btn app-btn-active auth-submit",
+                            class: "pk-btn primary auth-submit",
                             style: "display: block;",
                             "Sign In"
                         }
@@ -244,7 +245,7 @@ pub fn VerifyEmail() -> Element {
                                     label { r#for: "resend-email", class: "auth-label", "Email" }
                                     input {
                                         id: "resend-email",
-                                        class: "app-input auth-field",
+                                        class: "pk-input auth-field",
                                         r#type: "email",
                                         autocomplete: "email",
                                         value: "{resend_email}",
@@ -254,9 +255,10 @@ pub fn VerifyEmail() -> Element {
                                 if !resend_note.read().is_empty() {
                                     p { class: "error auth-hint", "{resend_note}" }
                                 }
-                                button {
+                                Button {
+                                    on_press: move |_| {},
                                     r#type: "submit",
-                                    class: "app-btn app-btn-active auth-submit",
+                                    class: "pk-btn primary auth-submit",
                                     disabled: *resend_loading.read(),
                                     if *resend_loading.read() { "Sending..." } else { "Send New Link" }
                                 }

@@ -7,6 +7,7 @@ pub mod auth_routes;
 pub mod checkout;
 pub mod ctx;
 pub mod mailer;
+pub mod metrics;
 pub mod origin;
 pub mod pg_events;
 pub mod rate_limit;
@@ -15,6 +16,8 @@ pub mod scoring;
 pub mod seo;
 pub mod spa;
 pub mod state;
+pub mod telemetry;
+pub mod turnstile;
 pub mod webhook;
 pub mod wire;
 

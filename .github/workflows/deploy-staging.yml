@@ -290,3 +290,15 @@ jobs:
           done
           echo "::error::$BASE_URL did not come up on $TAG within $POLL_BUDGET polls (~$((POLL_BUDGET * POLL_INTERVAL / 60))m). The tag bump to nixlab succeeded but the service is not serving it. Do NOT treat this run as a healthy deploy — triage the cluster/app before closing the incident."
           exit 1
+
+      # Every module the app imports answers 200 with a browser's headers, and
+      # a missing asset is `no-store` (the edge must not cache it). The
+      # readiness step above only proves /api/healthz and the version; the
+      # app can still fail to boot (#394). Runs main's script: it checks the
+      # deployed site, so it follows the current bundle layout.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: scripts
+      - name: Verify every bundle file is served
+        run: scripts/check-served-bundle.sh https://crosswords-staging.casazza.io 5

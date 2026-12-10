@@ -4,11 +4,7 @@
 use crate::store::use_app_state;
 use dioxus::prelude::*;
 use panel_kit::widgets::button::Button;
-use panel_kit::widgets::table::table;
 use panel_kit_core::widgets::data_table::{Align, ColumnKind};
-use panel_kit_core::widgets::table::{
-    ColumnWidth, TableCell, TableColumn, TableModel, TableRow, TableView,
-};
 
 /// Global toast stack, rendered once in the shell. Desktop: top-right.
 /// Mobile: bottom-center. Queue via `AppState::toast(severity, msg)`;
@@ -216,82 +212,76 @@ pub fn SquarePulse() -> Element {
 }
 
 /// A small read-only panel-kit badge for a status or marker ("you", "draft",
-/// a grid size). panel-kit's `Badge` is always a button (badges drive
-/// filters there), which would make every static label a focusable control
-/// that does nothing; this paints the same badge markup and classes without
-/// the button.
+/// a grid size). `Static` paints it as a label: no button, no tab stop.
 pub fn tag(value: &str, tone: panel_kit::badge::BadgeTone) -> Element {
-    let class = format!(
-        "badge badge-generic badge-chip badge-tone-{} badge-variant-outline small",
-        tone.as_str()
-    );
-    rsx! {
-        span { class: "{class}", title: "{value}",
-            span { class: "badge-main",
-                span { class: "badge-label", "{value}" }
-            }
-        }
-    }
-}
-
-/// A fixed column width in `ch` that never clips its own header: the larger
-/// of what the cells need and the title plus 4ch. Headers are uppercase and
-/// letter-spaced (wider per character than body `ch`) and share the cell with
-/// the sort mark, padding and resize grip, so a width sized to the values
-/// alone ellipsises short titles ("GAM…").
-pub fn fit_ch(title: &str, content_ch: u16) -> u16 {
-    content_ch.max(title.chars().count() as u16 + 4)
-}
-
-/// [`fit_ch`] as the CSS length panel-kit's `DataColumnSpec::width` takes.
-pub fn fit_width(title: &str, content_ch: u16) -> String {
-    format!("{}ch", fit_ch(title, content_ch))
+    use panel_kit::badge::{Badge, BadgeClickKind, BadgeKind, BadgeSpec, BadgeVariant};
+    let spec = BadgeSpec {
+        small: true,
+        click_kind: BadgeClickKind::Static,
+        ..BadgeSpec::new("tag", value, BadgeKind::Generic).with_tone(tone, BadgeVariant::Outline)
+    };
+    rsx! { Badge { spec, on_action: move |_| {} } }
 }
 
 /// A column: key, title, kind, alignment, fixed width in `ch` (0: flexible).
 pub type Col = (&'static str, &'static str, ColumnKind, Align, u16);
 
-/// A text table from columns and `(row id, cells)`, painted by panel-kit's
-/// table component (sorting, filtering, keyboard focus come with it).
+/// A text table from columns and `(row id, cells)` on panel-kit's DataTable:
+/// sorting, filtering and keyboard rows, and a header never clipped by a
+/// short width.
 pub fn text_table(
     name: &str,
     cols: &[Col],
     rows: Vec<(String, Vec<String>)>,
     on_row: Option<EventHandler<String>>,
 ) -> Element {
-    let model = TableModel {
-        columns: cols
-            .iter()
-            .map(|&(key, title, kind, align, ch)| TableColumn {
-                key: key.to_string(),
-                title: title.to_string(),
-                width: if ch == 0 {
-                    ColumnWidth::Flex { weight: 1 }
-                } else {
-                    ColumnWidth::Fixed {
-                        value: fit_ch(title, ch),
-                    }
-                },
-                align,
-                kind,
-            })
-            .collect(),
-        rows: rows
-            .into_iter()
-            .map(|(id, cells)| TableRow {
-                id,
-                cells: cells.into_iter().map(TableCell::Text).collect(),
-                tags: Vec::new(),
-            })
-            .collect(),
+    use panel_kit::widgets::data_table::{
+        Control, DataColumnSpec, DataTable, TableData, TableDefaults, Value,
     };
-    let refs: Vec<&TableRow> = model.rows.iter().collect();
-    table(
-        name,
-        TableView {
-            columns: &model.columns,
-            rows: &refs,
-        },
-        on_row,
-    )
+    let columns: Vec<DataColumnSpec> = cols
+        .iter()
+        .map(|&(key, title, kind, align, ch)| {
+            let mut col = DataColumnSpec::new(key, title).align(align);
+            col.kind = kind;
+            if ch > 0 {
+                col = col.width(format!("{ch}ch"));
+            }
+            col
+        })
+        .collect();
+    let mut builder = TableData::builder(&columns);
+    for (id, cells) in &rows {
+        builder.row(
+            id,
+            columns.iter().zip(cells).map(|(c, v)| match c.kind {
+                ColumnKind::Number => v
+                    .parse::<f64>()
+                    .map(Value::Number)
+                    .unwrap_or(Value::Text(v)),
+                _ => Value::Text(v),
+            }),
+        );
+    }
+    let data = builder.build();
+    let cell = move |(row, col): (usize, usize)| -> Element {
+        let text = rows
+            .get(row)
+            .and_then(|(_, c)| c.get(col))
+            .cloned()
+            .unwrap_or_default();
+        rsx! { "{text}" }
+    };
+    rsx! {
+        DataTable {
+            id: "{name}",
+            label: "{name}",
+            columns,
+            data,
+            cell: cell,
+            defaults: TableDefaults::default(),
+            toolbar: vec![Control::Quick, Control::Tally],
+            on_row,
+            empty: rsx! { span { class: "muted", "Nothing here yet." } },
+        }
+    }
 }

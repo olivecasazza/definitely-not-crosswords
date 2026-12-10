@@ -2447,6 +2447,7 @@ fn render_clues(
                                                                 let mut hk = handle_key.clone();
                                                                 let mut ef = editor_focus.clone();
                                                                 rsx! {
+                                                                    // ui-lint: allow a crossword letter cell is part of the board, sized to the grid, not a form field
                                                                     input {
                                                                         key: "{slot.cord_x}-{slot.cord_y}",
                                                                         class: "{cls}",

@@ -171,6 +171,23 @@
             cargo-deny
             ;
 
+          # Hand-rolled controls where panel-kit has one (raw buttons, tables,
+          # unstyled inputs, Buttons whose class drops pk-btn, retired class
+          # names). Rules and the `// ui-lint: allow <reason>` escape hatch:
+          # scripts/check-ui-components.py.
+          ui-components =
+            pkgs.runCommand "ui-components"
+              {
+                nativeBuildInputs = [ pkgs.python3 ];
+                src = ./client/web/src;
+                script = ./scripts/check-ui-components.py;
+              }
+              ''
+                cp -r $src src
+                python3 $script src
+                touch $out
+              '';
+
           # The Helm chart: lint, render with defaults and with every optional
           # feature on (network policy, metrics, alerts), and unit-test the
           # alert rules with promtool (charts/tests/prometheusrule.test.yaml).
@@ -279,6 +296,58 @@
                 check 'DailyPick table' "select exists(select 1 from information_schema.tables where table_name='DailyPick')"
 
                 pg_ctl -w stop >/dev/null
+                touch $out
+              '';
+
+          # The pages, measured in a real browser: the real server and bundle
+          # against a throwaway Postgres holding e2e/layout/fixture.sql (long
+          # names and titles on purpose), every page at phone, tablet and
+          # desktop widths in both themes. Fails on a clipped table header, a
+          # control under 44px, overlapping controls, a collapsed table, or an
+          # app that does not boot. Rules and exemptions: e2e/layout/probe.py.
+          # Fonts are the sandbox's (no network for Google Fonts), so a check
+          # that passes here has slack, not a pixel match, against production.
+          layout =
+            pkgs.runCommand "layout"
+              {
+                nativeBuildInputs = [
+                  pkgs.postgresql
+                  (pkgs.python3.withPackages (p: [ p.playwright ]))
+                ];
+                PLAYWRIGHT_BROWSERS_PATH = pkgs.playwright-driver.browsers;
+                PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "true";
+                FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+                fixture = ./e2e/layout/fixture.sql;
+                probe = ./e2e/layout/probe.py;
+              }
+              ''
+                set -euo pipefail
+                export HOME=$TMPDIR
+                export PGDATA=$TMPDIR/pg PGHOST=127.0.0.1 PGPORT=54330
+                initdb -U ci --auth=trust >/dev/null
+                pg_ctl -o "-k $TMPDIR -c listen_addresses=127.0.0.1 -p $PGPORT" -w start >/dev/null
+                createdb -U ci ci
+                export DATABASE_URL="postgresql://ci@127.0.0.1:$PGPORT/ci"
+                ${crossword-tools}/bin/migrate >/dev/null
+                psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f $fixture
+
+                APP_ENV=local LOCAL_ADMIN_EMAIL=admin@fixtures.casazza.io \
+                  NEXTAUTH_SECRET=layout-check-secret-0123456789abcdef0123456789 \
+                  WEB_DIST=${crossword-web} PORT=3311 METRICS_PORT=39466 \
+                  ${crossword-server}/bin/crossword-server > server.log 2>&1 &
+                server=$!
+                for _ in $(seq 1 120); do
+                  grep -q 'listening on' server.log && break
+                  kill -0 $server || { cat server.log; exit 1; }
+                  sleep 0.5
+                done
+                grep -q 'listening on' server.log || { echo "server never listened"; cat server.log; exit 1; }
+
+                status=0
+                BASE_URL=http://127.0.0.1:3311 python3 $probe || status=$?
+                kill $server
+                pg_ctl -w stop >/dev/null
+                [ $status -eq 0 ] || { tail -n 40 server.log; exit $status; }
                 touch $out
               '';
         };

@@ -26,7 +26,7 @@ const STAGING_CSS: &str = r#"
   justify-content: center; flex-wrap: wrap; border-bottom: 1px solid var(--border-app); }
 .staging-banner b { color: var(--text-primary); }
 .staging-dismiss { position: relative; background: none; border: none; color: var(--text-secondary);
-  font-weight: 700; cursor: pointer; padding: 0 .5rem; font-size: var(--fs-xs); min-height: 44px; }
+  font-weight: 700; cursor: pointer; padding: 0 .5rem; font-size: var(--fs-xs); min-height: 44px; min-width: 44px; }
 .staging-dismiss:hover { color: var(--text-primary); }
 /* Mobile: the full beta-price sentence plus a 44px dismiss wrap the banner to
    five lines (~130px) and push the play board past a phone viewport. Collapse

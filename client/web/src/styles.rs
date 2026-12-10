@@ -18,6 +18,10 @@ pub const DESIGN: &str = r#"
 @import url('https://fonts.googleapis.com/css2?family=Inconsolata:wght@400;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&display=swap');
 
 :root {
+  /* panel-kit's touch-target floor (its default is WCAG AA's 24px); every
+     panel-kit control that honours it (dock chips, table filters) meets the
+     app's 44px. */
+  --hit-min: 44px;
   --bg-app: #121212;
   --bg-card: #18181b;
   --bg-cell-empty: #09090b;
@@ -295,6 +299,11 @@ a { color: inherit; text-decoration: none; }
   border-radius: 0; padding: .4rem .6rem; font-size: var(--fs-lg); min-height: 44px;
   transition: border-color .15s ease; }
 .pk-input:focus, .pk-select:focus { border-color: var(--color-primary); }
+/* Stopgap until ocasazza/panel-kit#52 ships: panel-kit 2.3.0 leaves the
+   DataTable quick filter at 22px (its --hit-min rule landed on an unused
+   selector). Delete this rule with the bump past 2.3.0; the layout check
+   keeps it at 44px either way. */
+.pk-dt-quick input { min-height: var(--hit-min); }
 /* The UA placeholder measured 4.3:1 on --bg-cell-empty (#757575 on #09090b in
    Chromium) — below the 4.5:1 text floor. --text-secondary is the dimmest
    token that clears it in BOTH themes (6.91:1 dark / 5.65:1 on the recessed

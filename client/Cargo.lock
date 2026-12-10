@@ -1595,7 +1595,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3504,7 +3504,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3914,8 +3914,8 @@ checksum = "d7b497d21a8b6fbb4b5a544f8fadb77e801a09ae0add9e411d31c6f89e3c1e90"
 
 [[package]]
 name = "panel-kit"
-version = "2.3.0"
-source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.3.0#79b6c923e3577f0c19627b6342cf47d79e986315"
+version = "2.4.0"
+source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.4.0#8048aa2940a5536d09fb3e573fc5a279e0133a63"
 dependencies = [
  "dioxus",
  "gloo-storage",
@@ -3931,8 +3931,8 @@ dependencies = [
 
 [[package]]
 name = "panel-kit-core"
-version = "2.3.0"
-source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.3.0#79b6c923e3577f0c19627b6342cf47d79e986315"
+version = "2.4.0"
+source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.4.0#8048aa2940a5536d09fb3e573fc5a279e0133a63"
 dependencies = [
  "serde",
  "serde_json",
@@ -3940,8 +3940,8 @@ dependencies = [
 
 [[package]]
 name = "panel-kit-grammar"
-version = "2.3.0"
-source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.3.0#79b6c923e3577f0c19627b6342cf47d79e986315"
+version = "2.4.0"
+source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.4.0#8048aa2940a5536d09fb3e573fc5a279e0133a63"
 dependencies = [
  "panel-kit-core",
  "pest",

@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 use panel_kit::badge::{Badge, BadgeClickKind, BadgeKind, BadgeSpec};
+use panel_kit::widgets::button::Button;
 
 /// Status chip (job status, verified/pending)
 /// rendered through panel-kit's shared badge model and web painter.
@@ -64,6 +65,33 @@ pub fn mobile_banner() -> Element {
     rsx! {
         div { class: "muted", style: "font-size: var(--fs-xs);padding:0.5rem 1rem;border-bottom:1px solid var(--border-app)",
             "Editing requires a desktop viewport."
+        }
+    }
+}
+
+/// Confirmation for a destructive action, shown in place inside its panel.
+#[component]
+pub fn InlineConfirm(
+    title: String,
+    body: String,
+    confirm_label: String,
+    busy: bool,
+    on_confirm: EventHandler<()>,
+    on_cancel: EventHandler<()>,
+) -> Element {
+    rsx! {
+        div { class: "app-card col admin-panel admin-gap", role: "alert",
+            strong { "{title}" }
+            span { class: "muted", "{body}" }
+            div { class: "row admin-gap",
+                Button { on_press: move |_| on_cancel.call(()), "Cancel" }
+                Button {
+                    class: "pk-btn danger",
+                    disabled: busy,
+                    on_press: move |_| on_confirm.call(()),
+                    "{confirm_label}"
+                }
+            }
         }
     }
 }

@@ -18,10 +18,6 @@ pub const DESIGN: &str = r#"
 @import url('https://fonts.googleapis.com/css2?family=Inconsolata:wght@400;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&display=swap');
 
 :root {
-  /* panel-kit's touch-target floor (its default is WCAG AA's 24px); every
-     panel-kit control that honours it (dock chips, table filters) meets the
-     app's 44px. */
-  --hit-min: 44px;
   --bg-app: #121212;
   --bg-card: #18181b;
   --bg-cell-empty: #09090b;
@@ -264,53 +260,18 @@ a { color: inherit; text-decoration: none; }
 ::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
 
 .app-card { background-color: var(--bg-card); border: 1px solid var(--border-app); border-radius: 0; }
-/* The border is the CONTROL BOUNDARY, not a card edge: WCAG 1.4.11 wants 3:1
-   against the surface behind it, and --border-app is 1.19:1 on the dark card
-   (3.20:1 light, which is why this read as a dark-only bug). --text-secondary is
-   6.9:1 dark / 7.2:1 light — the same token the boot card's .boot-btn uses, and
-   the one the light palette already picked over #71717a for the label. */
-/* panel-kit's Button (`.pk-btn`, also on button-styled links) at the house
-   target: 44px tall with the label centred (panel-kit ships an 11px, 1px-padded
-   control). 44px, not 2.75rem: panel-kit sets a 13px root, so rems undershoot.
-   Hover brightens to --text-primary (15:1 dark / 16.6:1 light). */
-.pk-btn { min-height: 44px; padding: .5rem .9rem; font-size: var(--fs-md);
-  display: inline-flex; align-items: center; justify-content: center; gap: .375rem;
-  color: var(--text-secondary); border-color: var(--text-secondary); text-decoration: none; }
+/* panel-kit's Button, input and select keep its size, padding and font; the app
+   sets only colours. --text-secondary is the control edge because WCAG 1.4.11
+   wants 3:1 and --border-app is 1.19:1 on the dark card. */
+.pk-btn { color: var(--text-secondary); border-color: var(--text-secondary); text-decoration: none; }
 .pk-btn:hover { color: var(--text-primary); border-color: var(--text-primary); background: var(--bg-card); }
-.pk-btn:disabled { opacity: .5; cursor: not-allowed; }
-/* The primary action: accent edge. (0,2,0) so hover cannot drop it. */
 .pk-btn.primary, .pk-btn.primary:hover { color: var(--text-primary); border-color: var(--color-primary); }
-/* The house ring: panel-kit's ring only applies inside a workspace. */
 .pk-btn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
-/* 44px, not 2.75rem: the boot card's .boot-btn measures 44.0px because it renders
-   BEFORE panel-kit exists, when the root is still 16px. panel-kit's
-   `body, html, #main` rule sets font-size:13px on <html>, so every rem in the app
-   resolves against 13px and 2.75rem is 35.75px here — the delta's arithmetic
-   assumed the pre-boot root. Measured in Chromium: 2.75rem -> 35.75px, 44px ->
-   44.0px. This is a house-atom change: every .pk-btn in the app grows, including
-   the header's theme toggle / Sign in / Sign out / Resume and the confirm modal. */
-/* 1.25rem = 16.25px at the 13px root — above 16px ON PURPOSE: iOS Safari
-   force-zooms the viewport when a focused input's text is under 16px, which
-   breaks the form layout exactly when the user tries to type. Buttons don't
-   zoom, so the 44px .pk-btn keeps --fs-md; only inputs pay this. */
-/* panel-kit's input and select primitives at the house size: the 16px+ font
-   (iOS zoom, above), the recessed fill, and panel-kit's own 2px focus ring. */
-.pk-input, .pk-select { background-color: var(--bg-cell-empty); color: var(--text-primary); border: 1px solid var(--border-app);
-  border-radius: 0; padding: .4rem .6rem; font-size: var(--fs-lg); min-height: 44px;
-  transition: border-color .15s ease; }
+.pk-input, .pk-select { background-color: var(--bg-cell-empty); color: var(--text-primary); border-color: var(--border-app); }
 .pk-input:focus, .pk-select:focus { border-color: var(--color-primary); }
-/* The UA placeholder measured 4.3:1 on --bg-cell-empty (#757575 on #09090b in
-   Chromium) — below the 4.5:1 text floor. --text-secondary is the dimmest
-   token that clears it in BOTH themes (6.91:1 dark / 5.65:1 on the recessed
-   light fill), so the placeholder gives up the conventional "dimmer than the
-   value" look: every auth field pairs it with a visible label, so the value
-   needs no placeholder-based disambiguation. `opacity: 1` stops the UA
-   applying its own extra fade on top of the token. */
+/* The UA placeholder measured 4.3:1 on --bg-cell-empty; this token clears the
+   4.5:1 text floor in both themes. */
 .pk-input::placeholder { color: var(--text-secondary); opacity: 1; }
-/* A <select> keeps the .pk-input box. panel-kit's .pk-select drops the UA
-   appearance (the platform's own popup-button chrome painted over the box)
-   and draws the chevron, which needs this room on the right. */
-select.pk-select { padding-right: 1.75rem; }
 
 /* ── Touch-target expansion (WCAG 2.5.5 / 2.5.8) ────────────────────────────
    Some controls must stay VISUALLY small — a BETA chip, a ✕, a direction
@@ -521,7 +482,7 @@ select.pk-select { padding-right: 1.75rem; }
 }
 
 /* ── Modal + drawer (components/ui.rs) ──────────────────────────────────── */
-.modal-scrim, .drawer-scrim {
+.modal-scrim {
   position: fixed; inset: 0; z-index: 200; background: var(--scrim);
   display: flex; align-items: center; justify-content: center;
 }
@@ -535,22 +496,6 @@ select.pk-select { padding-right: 1.75rem; }
 .confirm-modal-actions { display: flex; justify-content: flex-end; gap: .5rem; }
 .confirm-modal-danger { color: var(--color-error); border-color: var(--color-error); }
 .confirm-modal-danger:hover { background: color-mix(in srgb, var(--color-error) 12%, transparent); }
-.drawer-scrim { justify-content: flex-end; align-items: stretch; }
-.drawer {
-  width: min(380px, 92vw); background: var(--bg-card);
-  border-left: 1px solid var(--border-app); display: flex; flex-direction: column;
-}
-.drawer-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: .6rem .9rem; border-bottom: 1px solid var(--border-app);
-}
-.drawer-title { font-family: var(--mono, monospace); font-size: var(--fs-xs); font-weight: 700;
-  text-transform: uppercase; letter-spacing: .06em; }
-.drawer-close { background: none; border: none; color: var(--text-secondary); cursor: pointer;
-  font-size: var(--fs-md); min-width: 44px; min-height: 44px; display: inline-flex;
-  align-items: center; justify-content: center; }
-.drawer-close:hover { color: var(--text-primary); }
-.drawer-body { padding: .9rem; overflow-y: auto; display: flex; flex-direction: column; gap: .75rem; }
 
 /* ── Toasts (components/ui.rs ToastHost) ────────────────────────────────── */
 .toast-host { position: fixed; top: 3.5rem; right: 1rem; z-index: 300;

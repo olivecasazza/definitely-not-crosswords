@@ -2,7 +2,7 @@
 
 use crate::components::admin::{role_accent, tag_badge, verified_badge};
 use crate::components::identicon::Identicon;
-use crate::components::ui::{self, Drawer};
+use crate::components::ui;
 use crate::net::{mutation, query, trpc_err_msg};
 use crate::store::{use_app_state, Severity};
 use crossword_core::fmt::format_date;
@@ -360,66 +360,68 @@ pub fn AdminUsers(mobile_ro: bool) -> Element {
     };
 
     rsx! {
-        if !mobile_ro {
-                div { class: "col admin-gap",
-                    // ── add user form ──────────────────────────────────────────
-                    form {
-                        class: "admin-form",
-                        onsubmit: add_user,
-                        label { class: "col",
-                            span { class: "muted admin-label", "Email" }
-                            input {
-                                class: "pk-input",
-                                r#type: "email",
-                                required: true,
-                                value: "{new_email}",
-                                oninput: move |e| new_email.set(e.value()),
-                            }
-                        }
-                        label { class: "col",
-                            span { class: "muted admin-label", "Name" }
-                            input {
-                                class: "pk-input",
-                                r#type: "text",
-                                value: "{new_name}",
-                                oninput: move |e| new_name.set(e.value()),
-                            }
-                        }
-                        label { class: "col",
-                            span { class: "muted admin-label", "Role" }
-                            select {
-                                class: "pk-select",
-                                value: "{new_role}",
-                                oninput: move |e| new_role.set(e.value()),
-                                for opt in role_options.read().iter() {
-                                    option { value: "{opt.role}", {opt.role.clone()} }
+        div { class: "admin-view", hidden: drawer_user.is_some(),
+            if !mobile_ro {
+                    div { class: "col admin-gap",
+                        // ── add user form ──────────────────────────────────────────
+                        form {
+                            class: "admin-form",
+                            onsubmit: add_user,
+                            label { class: "col",
+                                span { class: "muted admin-label", "Email" }
+                                input {
+                                    class: "pk-input",
+                                    r#type: "email",
+                                    required: true,
+                                    value: "{new_email}",
+                                    oninput: move |e| new_email.set(e.value()),
                                 }
                             }
+                            label { class: "col",
+                                span { class: "muted admin-label", "Name" }
+                                input {
+                                    class: "pk-input",
+                                    r#type: "text",
+                                    value: "{new_name}",
+                                    oninput: move |e| new_name.set(e.value()),
+                                }
+                            }
+                            label { class: "col",
+                                span { class: "muted admin-label", "Role" }
+                                select {
+                                    class: "pk-select",
+                                    value: "{new_role}",
+                                    oninput: move |e| new_role.set(e.value()),
+                                    for opt in role_options.read().iter() {
+                                        option { value: "{opt.role}", {opt.role.clone()} }
+                                    }
+                                }
+                            }
+                            Button {
+                                on_press: move |_| {},
+                                class: "pk-btn primary",
+                                r#type: "submit",
+                                disabled: *saving.read(),
+                                if *saving.read() { "Saving…" } else { "Add User" }
+                            }
                         }
-                        Button {
-                            on_press: move |_| {},
-                            class: "pk-btn primary",
-                            r#type: "submit",
-                            disabled: *saving.read(),
-                            if *saving.read() { "Saving…" } else { "Add User" }
-                        }
-                    }
 
-                    // ── feedback ───────────────────────────────────────────────
-                    if !user_message.read().is_empty() {
-                        div { class: "app-card success admin-panel-tight",
-                            {user_message.read().clone()}
+                        // ── feedback ───────────────────────────────────────────────
+                        if !user_message.read().is_empty() {
+                            div { class: "app-card success admin-panel-tight",
+                                {user_message.read().clone()}
+                            }
+                        }
+                        if !users_error.read().is_empty() {
+                            div { class: "app-card error admin-panel-tight",
+                                {users_error.read().clone()}
+                            }
                         }
                     }
-                    if !users_error.read().is_empty() {
-                        div { class: "app-card error admin-panel-tight",
-                            {users_error.read().clone()}
-                        }
-                    }
-                }
+            }
+            div { class: "admin-table-box", {table} }
         }
-        div { class: "admin-table-box", {table} }
-        if let Some(u) = drawer_user {
+        if let Some(ref u) = drawer_user {
             {
                 let uid = u.id.clone();
                 let verified = u.email_verified.is_some();
@@ -437,10 +439,10 @@ pub fn AdminUsers(mobile_ro: bool) -> Element {
                 let uid_pw = uid.clone();
 
                 rsx! {
-                    Drawer {
-                        title: "User details".to_string(),
-                        on_close: move |_| selected_id.set(None),
-                        div { class: "col admin-gap-125",
+                    div { class: "col admin-gap-125",
+                        div { class: "row",
+                            Button { on_press: move |_| selected_id.set(None), "Back" }
+                        }
                             // ── identity ───────────────────────────────────────
                             div { class: "row admin-inline",
                                 Identicon { seed: uid.clone(), size: 48 }
@@ -479,7 +481,7 @@ pub fn AdminUsers(mobile_ro: bool) -> Element {
                                         value: "{user_role}",
                                         oninput: move |e| set_role(uid_role.clone(), e.value()),
                                         for opt in role_options.read().iter() {
-                                            option { value: "{opt.role}", {opt.role.clone()} }
+                                            option { value: "{opt.role}", selected: opt.role == user_role, {opt.role.clone()} }
                                         }
                                     }
                                 }
@@ -535,7 +537,6 @@ pub fn AdminUsers(mobile_ro: bool) -> Element {
                                     }
                                 }
                             }
-                        }
                     }
                 }
             }

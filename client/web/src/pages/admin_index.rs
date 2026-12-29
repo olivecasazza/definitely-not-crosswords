@@ -1,57 +1,88 @@
-//! `/admin`: one page, three jobs — games, users, discounts.
+//! `/admin`: a panel-kit workspace with one panel each for puzzles, users and discounts.
 
 use crate::components::admin::mobile_banner;
 use crate::components::admin_discounts::AdminDiscounts;
 use crate::components::admin_games::AdminGames;
 use crate::components::admin_users::AdminUsers;
-use crate::components::footer::FooterMeta;
-use crate::components::ui::SectionTabs;
 use dioxus::prelude::*;
-use panel_kit::surface::{observe_viewport, surface_profile, viewport_size};
-use panel_kit::SurfaceClass;
-use panel_kit_core::reducer::Viewport;
+use panel_kit::{LayoutBuilder, PanelKind, PanelWin, SurfaceClass};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+enum AdminPanel {
+    Puzzles,
+    Users,
+    Discounts,
+}
+
+impl PanelKind for AdminPanel {
+    fn title(self) -> &'static str {
+        match self {
+            AdminPanel::Puzzles => "Puzzles",
+            AdminPanel::Users => "Users",
+            AdminPanel::Discounts => "Discounts",
+        }
+    }
+}
+
+const ADMIN_RESTORE_SHORTCUTS: &[(&str, AdminPanel)] = &[
+    ("1", AdminPanel::Puzzles),
+    ("2", AdminPanel::Users),
+    ("3", AdminPanel::Discounts),
+];
+
+fn default_layout() -> Vec<PanelWin<AdminPanel>> {
+    let mut b = LayoutBuilder::new();
+    vec![
+        b.at(AdminPanel::Puzzles, 16.0, 16.0, 1888.0, 560.0)
+            .with_tile(4, 1),
+        b.at(AdminPanel::Users, 16.0, 592.0, 936.0, 320.0)
+            .with_tile(2, 1),
+        b.at(AdminPanel::Discounts, 968.0, 592.0, 936.0, 320.0)
+            .with_tile(2, 1),
+    ]
+}
 
 #[component]
 pub fn AdminIndex() -> Element {
-    let mut section = use_signal(|| 0usize);
-    let mut width = use_signal(|| viewport_size().0);
-    let _status = observe_viewport(EventHandler::new(move |size: Viewport| {
-        width.set(size.width)
-    }));
+    let ws = crate::workspace::use_panel_workspace("admin_layout_v2", default_layout);
+    crate::store::sync_panel_mode(ws.snapshot);
 
     if let Some(gate) = crate::store::use_auth_guard(crossword_core::auth::Role::Admin) {
         return gate;
     }
 
     // Phones review and publish; forms that create or edit stay on wider screens.
-    let mobile_ro = surface_profile(width()).class == SurfaceClass::Compact;
+    let mobile_ro = crate::workspace::surface_class(&ws) == SurfaceClass::Compact;
 
-    // Sections stay mounted so a running generation survives a tab switch.
+    let body = move |kind: AdminPanel, _maximized: bool| -> Element {
+        rsx! {
+            div { class: "admin-scroll admin-gap",
+                match kind {
+                    AdminPanel::Puzzles => rsx! { AdminGames { mobile_ro } },
+                    AdminPanel::Users => rsx! { AdminUsers { mobile_ro } },
+                    AdminPanel::Discounts => rsx! { AdminDiscounts { mobile_ro } },
+                }
+            }
+        }
+    };
+
     rsx! {
         style { {ADMIN_CSS} }
-        div { class: "admin-page",
+        div { class: "col admin-full",
             if mobile_ro {
                 {mobile_banner()}
             }
-            div { class: "admin-body",
-                h1 { class: "admin-title", "Admin" }
-                SectionTabs {
-                    tabs: vec!["Games".to_string(), "Users".to_string(), "Discounts".to_string()],
-                    active: section(),
-                    on_select: move |i| section.set(i),
-                }
-                section { class: "admin-section", hidden: section() != 0, AdminGames { mobile_ro } }
-                section { class: "admin-section", hidden: section() != 1, AdminUsers { mobile_ro } }
-                section { class: "admin-section", hidden: section() != 2, AdminDiscounts { mobile_ro } }
-            }
-            footer { class: "admin-footer", FooterMeta {} }
+            {crate::workspace::render_workspace(&ws, body, ADMIN_RESTORE_SHORTCUTS)}
         }
     }
 }
 
 const ADMIN_CSS: &str = r#"
 .admin-scroll { display: flex; flex-direction: column; padding: 1rem; height: 100%; overflow-y: auto; }
-.admin-title { margin: 0; font-size: 1.125rem; font-weight: 700; letter-spacing: .05em; }
+.admin-full { height: 100%; }
+.admin-scroll > * { flex-shrink: 0; }
+.admin-table-box { flex: 1 0 18rem; display: flex; flex-direction: column; min-width: 0; }
 .admin-sub { margin: 0; font-size: var(--fs-xs); color: var(--text-secondary); line-height: 1.6; max-width: 68ch; }
 .admin-section-title { margin: 0; font-size: var(--fs-md); font-weight: 700; font-family: var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
 .admin-label { font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
@@ -93,18 +124,13 @@ const ADMIN_CSS: &str = r#"
 .admin-drafts-grid { display: grid; gap: 1px; background: var(--border-app); border: 1px solid var(--border-app); width: max-content; max-width: 100%; overflow-x: auto; }
 .admin-drafts-cell { width: 1.6rem; height: 1.6rem; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: var(--fs-xs); font-weight: 700; background: var(--bg-cell-letter); }
 .admin-drafts-block { background: var(--bg-cell-empty); }
-.admin-page { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
-.admin-body { flex: 1 0 auto; display: flex; flex-direction: column; gap: .75rem; width: 100%; max-width: 72rem; margin: 0 auto; padding: 1rem; box-sizing: border-box; }
-.admin-section { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
-.admin-section[hidden] { display: none; }
-.admin-table-box { height: 60vh; min-height: 18rem; display: flex; flex-direction: column; min-width: 0; }
-.admin-footer { display: flex; padding: .5rem 1rem; border-top: 1px solid var(--border-app); }
 /* Fields align from the top, so a hint under one never shifts its neighbours. */
 .admin-form { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); align-content: start; align-items: start; }
 .admin-form-wide { grid-column: 1 / -1; }
 .pk-btn.danger { color: var(--color-error); border-color: var(--color-error); }
 .pk-btn.danger:hover { color: var(--color-error); border-color: var(--color-error); background: color-mix(in srgb, var(--color-error) 12%, transparent); }
-.drawer:has(.admin-drafts-preview) { width: min(60rem, 100vw); }
+.admin-view { display: flex; flex-direction: column; gap: .75rem; flex: 1 0 auto; }
+.admin-view[hidden] { display: none; }
 .admin-drafts-preview > * { flex-shrink: 0; }
 .admin-clues { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); align-items: start; }
 .admin-clue-list { list-style: none; margin: .5rem 0 0; padding: 0; font-size: var(--fs-sm); }

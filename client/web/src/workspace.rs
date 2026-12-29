@@ -106,8 +106,13 @@ pub(crate) fn use_panel_workspace<K: PanelKind>(
 
 /// Paint a complete route workspace from explicit v1 panel parts.
 ///
-/// Keyboard input is translated by panel-kit's input adapter.
-pub(crate) fn render_workspace<K, F>(workspace: &PanelWorkspace<K>, mut body: F) -> Element
+/// `restore_shortcuts` is app-first input policy (used by the admin route).
+/// All other keyboard input is translated by panel-kit's input adapter.
+pub(crate) fn render_workspace<K, F>(
+    workspace: &PanelWorkspace<K>,
+    mut body: F,
+    restore_shortcuts: &'static [(&'static str, K)],
+) -> Element
 where
     K: PanelKind,
     F: FnMut(K, bool) -> Element + 'static,
@@ -142,7 +147,21 @@ where
             onpointercancel: move |event: DioxusPointerEvent| {
                 handle_pointer_cancel(&pointer_cancel_workspace, &event)
             },
-            onkeydown: move |event: KeyboardEvent| handle_key(&key_workspace, &event),
+            onkeydown: move |event: KeyboardEvent| {
+                if !panel_kit::input::is_editing() {
+                    if let Key::Character(character) = event.key() {
+                        if let Some((_, target)) = restore_shortcuts
+                            .iter()
+                            .find(|(shortcut, _)| *shortcut == character.as_str())
+                        {
+                            event.prevent_default();
+                            restore_panel(&key_workspace, *target);
+                            return;
+                        }
+                    }
+                }
+                handle_key(&key_workspace, &event);
+            },
             div {
                 class: "{workspace_class}",
                 style: "{workspace_style}",
@@ -162,6 +181,19 @@ where
             {dock::dock(frame.dock, &workspace.catalog, emit, Some(rsx! { FooterMeta {} }))}
         }
     }
+}
+
+/// Read the current surface tier from host-owned viewport state.
+pub(crate) fn surface_class<K: PanelKind>(workspace: &PanelWorkspace<K>) -> SurfaceClass {
+    surface_profile(workspace.snapshot.read().viewport.width).class
+}
+
+/// Restore one panel through the reducer and explicit persistence policy.
+pub(crate) fn restore_panel<K: PanelKind>(workspace: &PanelWorkspace<K>, target: K) {
+    workspace_event_handler(workspace).call(WorkspaceEvent::Command {
+        target: Some(target),
+        command: PanelCommand::Restore,
+    });
 }
 
 /// Set the preferred layout mode through the same reducer path as the blue light.

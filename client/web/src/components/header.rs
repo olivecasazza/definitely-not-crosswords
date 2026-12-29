@@ -195,14 +195,7 @@ const HEADER_CSS: &str = "
    one filled primary (Sign in / Resume). A yellow border + transparent bg made
    BETA the loudest thing in the strip; keep the hue as a quiet cue but drop
    the box so it reads like the nav links beside it. */
-.pk-btn.beta-chip {
-  font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 700;
-  letter-spacing: .08em; padding: .2rem .45rem; cursor: pointer;
-  background: transparent; color: var(--color-warning);
-  /* A <button> with no border falls back to the UA's 2px outset, which reads
-     as yet another boxed control. Reset it explicitly. */
-  border: none;
-}
+.pk-btn.beta-chip { background: transparent; color: var(--color-warning); border-color: transparent; }
 .beta-pop {
   position: absolute; top: calc(100% + .5rem); right: 0; z-index: 60;
   width: 17rem; padding: .75rem .9rem; font-size: var(--fs-2xs);

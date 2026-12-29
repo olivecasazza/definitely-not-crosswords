@@ -68,35 +68,7 @@ pub fn ConfirmModal(
     }
 }
 
-/// Right-side panel sliding over the workspace (admin pattern: detail /
-/// create forms). Scrim click or the ✕ closes; the caller owns open-state.
-#[component]
-pub fn Drawer(title: String, on_close: EventHandler<()>, children: Element) -> Element {
-    use_effect(|| focus_dialog(".drawer", "#drawer-close"));
-    rsx! {
-        div { class: "drawer-scrim", onclick: move |_| on_close.call(()),
-            aside {
-                class: "drawer",
-                role: "dialog",
-                aria_modal: "true",
-                onclick: move |e| e.stop_propagation(),
-                div { class: "drawer-head",
-                    span { class: "drawer-title", "{title}" }
-                    Button {
-                        id: "drawer-close",
-                        class: "pk-btn drawer-close",
-                        aria_label: "Close",
-                        on_press: move |_| on_close.call(()),
-                        "✕"
-                    }
-                }
-                div { class: "drawer-body", {children} }
-            }
-        }
-    }
-}
-
-/// Dialog hardening shared by `ConfirmModal` and `Drawer`. `aria_modal="true"`
+/// Dialog hardening for `ConfirmModal`. `aria_modal="true"`
 /// alone tells assistive tech the rest of the page is inert, but a keyboard
 /// user can still Tab straight out of the dialog and has no Escape. This
 /// installs the missing halves: first control takes focus on open, Tab cycles

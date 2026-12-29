@@ -1,6 +1,6 @@
 //! Admin discounts: codes with redemption counts; create, toggle, delete.
 
-use crate::components::ui::{self, Drawer};
+use crate::components::ui;
 use crate::net::{mutation, query, trpc_err_msg};
 use dioxus::prelude::*;
 use panel_kit::badge::BadgeTone;
@@ -193,11 +193,185 @@ pub fn AdminDiscounts(mobile_ro: bool) -> Element {
                     on_press: move |_| {
                         discount_message.set(String::new());
                         discount_error.set(String::new());
-                        creating.set(true);
+                        creating.toggle();
                     },
-                    "New code"
+                    if creating() { "Close" } else { "New code" }
                 }
             }
+        }
+        if creating() {
+                form {
+                class: "admin-form",
+                onsubmit: create_code,
+
+                label { class: "col",
+                    span { class: "muted admin-label", "Code" }
+                    input {
+                        class: "pk-input",
+                        r#type: "text",
+                        placeholder: "LAUNCH50",
+                        minlength: "3",
+                        maxlength: "256",
+                        required: true,
+                        value: "{f_code}",
+                        oninput: move |e| f_code.set(e.value()),
+                    }
+                }
+                label { class: "col",
+                    span { class: "muted admin-label", "Name" }
+                    input {
+                        class: "pk-input",
+                        r#type: "text",
+                        placeholder: "Launch promo",
+                        minlength: "2",
+                        maxlength: "120",
+                        required: true,
+                        value: "{f_name}",
+                        oninput: move |e| f_name.set(e.value()),
+                    }
+                }
+                label { class: "col",
+                    span { class: "muted admin-label", "Amount type" }
+                    select {
+                        class: "pk-select",
+                        value: "{f_amount_type}",
+                        oninput: move |e| f_amount_type.set(e.value()),
+                        option { value: "PERCENT", "Percent" }
+                        option { value: "FIXED", "Fixed" }
+                    }
+                }
+                label { class: "col",
+                    span { class: "muted admin-label", "Amount" }
+                    div { class: "row admin-inline-tight",
+                        input {
+                            class: "pk-input admin-grow-min0",
+                            r#type: "number",
+                            min: "1",
+                            step: "1",
+                            required: true,
+                            value: "{f_amount}",
+                            oninput: move |e| {
+                                f_amount.set(e.value());
+                                f_amount_err.set(String::new());
+                            },
+                        }
+                        span { class: "muted admin-note admin-nowrap",
+                            if f_amount_type.read().as_str() == "PERCENT" { "%" } else { "USD" }
+                        }
+                    }
+                    if !f_amount_err.read().is_empty() {
+                        span { class: "error admin-tag-plain",
+                            {f_amount_err.read().clone()}
+                        }
+                    }
+                    if f_amount_type.read().as_str() == "FIXED" {
+                        span { class: "muted admin-tag-plain", "Enter dollars (e.g. 10 = $10.00)" }
+                    } else {
+                        span { class: "muted admin-tag-plain", "1–100" }
+                    }
+                }
+                label { class: "col",
+                    span { class: "muted admin-label", "Duration" }
+                    select {
+                        class: "pk-select",
+                        value: "{f_duration}",
+                        oninput: move |e| f_duration.set(e.value()),
+                        option { value: "ONCE", "Once (first payment only)" }
+                        option { value: "FOREVER", "Forever" }
+                        option { value: "REPEATING", "Repeating" }
+                    }
+                }
+                if f_duration.read().as_str() == "REPEATING" {
+                    label { class: "col",
+                        span { class: "muted admin-label", "Duration in months" }
+                        input {
+                            class: "pk-input",
+                            r#type: "number",
+                            min: "1",
+                            step: "1",
+                            placeholder: "e.g. 3",
+                            value: "{f_duration_months}",
+                            oninput: move |e| f_duration_months.set(e.value()),
+                        }
+                    }
+                }
+                label { class: "col",
+                    span { class: "muted admin-label", "Max redemptions" }
+                    input {
+                        class: "pk-input",
+                        r#type: "number",
+                        min: "1",
+                        step: "1",
+                        placeholder: "Unlimited",
+                        value: "{f_max_redemptions}",
+                        oninput: move |e| f_max_redemptions.set(e.value()),
+                    }
+                }
+                label { class: "col",
+                    span { class: "muted admin-label", "Expires at" }
+                    input {
+                        class: "pk-input",
+                        r#type: "date",
+                        value: "{f_expires_at}",
+                        oninput: move |e| f_expires_at.set(e.value()),
+                    }
+                }
+                label { class: "admin-inline admin-form-wide",
+                    input {
+                        r#type: "checkbox",
+                                                    checked: *f_test_mode.read(),
+                        oninput: move |e| f_test_mode.set(e.value() == "true"),
+                    }
+                    span { class: "admin-label", "Test mode" }
+                    span { class: "admin-note", "Test-mode codes only work on test-mode checkouts." }
+                }
+                div { class: "admin-form-wide",
+                    Button {
+                        on_press: move |_| {},
+                        class: "pk-btn primary",
+                        r#type: "submit",
+                        disabled: *discount_saving.read(),
+                        if *discount_saving.read() { "Saving…" } else { "Create code" }
+                    }
+                }
+                }
+        }
+        {
+            pending_delete.read().clone().map(|d| {
+                let del_id = d.id.clone();
+                let del_code = d.code.clone();
+                let busy = saving_ids.read().contains(&del_id);
+                rsx! {
+                    crate::components::admin::InlineConfirm {
+                        title: format!("Delete {del_code}?"),
+                        body: "This permanently deletes the code here and in Lemon Squeezy.".to_string(),
+                        confirm_label: "Delete".to_string(),
+                        busy,
+                        on_confirm: move |_| {
+                            let id = del_id.clone();
+                            let code = del_code.clone();
+                            saving_ids.write().push(id.clone());
+                            discount_message.set(String::new());
+                            discount_error.set(String::new());
+                            spawn_local(async move {
+                                match mutation("discount.remove", Some(json!({"id": id}))).await {
+                                    Ok(_) => {
+                                        discount_message.set(format!("Deleted code {code}."));
+                                        refresh_discounts();
+                                    }
+                                    Err(e) => {
+                                        discount_error.set(trpc_err_msg(e));
+                                        refresh_discounts();
+                                    }
+                                }
+                                saving_ids.write().retain(|x| x != &id);
+                                pending_delete.set(None);
+                            });
+                        },
+                        on_cancel: move |_| pending_delete.set(None),
+                    }
+                }
+            })
         }
         div { class: "admin-table-box",
                 div { class: "col admin-col-fill-hidden",
@@ -335,190 +509,6 @@ pub fn AdminDiscounts(mobile_ro: bool) -> Element {
                         }
                     }
                 }
-        }
-        if creating() {
-            Drawer {
-                title: "New discount code".to_string(),
-                on_close: move |_| creating.set(false),
-                if !discount_message.read().is_empty() {
-                    div { class: "app-card success admin-panel-tight", {discount_message.read().clone()} }
-                }
-                if !discount_error.read().is_empty() {
-                    div { class: "app-card error admin-panel-tight", {discount_error.read().clone()} }
-                }
-                form {
-                    class: "admin-form",
-                    onsubmit: create_code,
-
-                    label { class: "col",
-                        span { class: "muted admin-label", "Code" }
-                        input {
-                            class: "pk-input",
-                            r#type: "text",
-                            placeholder: "LAUNCH50",
-                            minlength: "3",
-                            maxlength: "256",
-                            required: true,
-                            value: "{f_code}",
-                            oninput: move |e| f_code.set(e.value()),
-                        }
-                    }
-                    label { class: "col",
-                        span { class: "muted admin-label", "Name" }
-                        input {
-                            class: "pk-input",
-                            r#type: "text",
-                            placeholder: "Launch promo",
-                            minlength: "2",
-                            maxlength: "120",
-                            required: true,
-                            value: "{f_name}",
-                            oninput: move |e| f_name.set(e.value()),
-                        }
-                    }
-                    label { class: "col",
-                        span { class: "muted admin-label", "Amount type" }
-                        select {
-                            class: "pk-select",
-                            value: "{f_amount_type}",
-                            oninput: move |e| f_amount_type.set(e.value()),
-                            option { value: "PERCENT", "Percent" }
-                            option { value: "FIXED", "Fixed" }
-                        }
-                    }
-                    label { class: "col",
-                        span { class: "muted admin-label", "Amount" }
-                        div { class: "row admin-inline-tight",
-                            input {
-                                class: "pk-input admin-grow-min0",
-                                r#type: "number",
-                                min: "1",
-                                step: "1",
-                                required: true,
-                                value: "{f_amount}",
-                                oninput: move |e| {
-                                    f_amount.set(e.value());
-                                    f_amount_err.set(String::new());
-                                },
-                            }
-                            span { class: "muted admin-note admin-nowrap",
-                                if f_amount_type.read().as_str() == "PERCENT" { "%" } else { "USD" }
-                            }
-                        }
-                        if !f_amount_err.read().is_empty() {
-                            span { class: "error admin-tag-plain",
-                                {f_amount_err.read().clone()}
-                            }
-                        }
-                        if f_amount_type.read().as_str() == "FIXED" {
-                            span { class: "muted admin-tag-plain", "Enter dollars (e.g. 10 = $10.00)" }
-                        } else {
-                            span { class: "muted admin-tag-plain", "1–100" }
-                        }
-                    }
-                    label { class: "col",
-                        span { class: "muted admin-label", "Duration" }
-                        select {
-                            class: "pk-select",
-                            value: "{f_duration}",
-                            oninput: move |e| f_duration.set(e.value()),
-                            option { value: "ONCE", "Once (first payment only)" }
-                            option { value: "FOREVER", "Forever" }
-                            option { value: "REPEATING", "Repeating" }
-                        }
-                    }
-                    if f_duration.read().as_str() == "REPEATING" {
-                        label { class: "col",
-                            span { class: "muted admin-label", "Duration in months" }
-                            input {
-                                class: "pk-input",
-                                r#type: "number",
-                                min: "1",
-                                step: "1",
-                                placeholder: "e.g. 3",
-                                value: "{f_duration_months}",
-                                oninput: move |e| f_duration_months.set(e.value()),
-                            }
-                        }
-                    }
-                    label { class: "col",
-                        span { class: "muted admin-label", "Max redemptions" }
-                        input {
-                            class: "pk-input",
-                            r#type: "number",
-                            min: "1",
-                            step: "1",
-                            placeholder: "Unlimited",
-                            value: "{f_max_redemptions}",
-                            oninput: move |e| f_max_redemptions.set(e.value()),
-                        }
-                    }
-                    label { class: "col",
-                        span { class: "muted admin-label", "Expires at" }
-                        input {
-                            class: "pk-input",
-                            r#type: "date",
-                            value: "{f_expires_at}",
-                            oninput: move |e| f_expires_at.set(e.value()),
-                        }
-                    }
-                    label { class: "admin-inline admin-form-wide",
-                        input {
-                            r#type: "checkbox",
-                                                        checked: *f_test_mode.read(),
-                            oninput: move |e| f_test_mode.set(e.value() == "true"),
-                        }
-                        span { class: "admin-label", "Test mode" }
-                        span { class: "admin-note", "Test-mode codes only work on test-mode checkouts." }
-                    }
-                    div { class: "admin-form-wide",
-                        Button {
-                            on_press: move |_| {},
-                            class: "pk-btn primary",
-                            r#type: "submit",
-                            disabled: *discount_saving.read(),
-                            if *discount_saving.read() { "Saving…" } else { "Create code" }
-                        }
-                    }
-                }
-            }
-        }
-        {
-            pending_delete.read().clone().map(|d| {
-                let del_id = d.id.clone();
-                let del_code = d.code.clone();
-                let busy = saving_ids.read().contains(&del_id);
-                rsx! {
-                    crate::components::ui::ConfirmModal {
-                        title: format!("Delete {del_code}?"),
-                        body: "This permanently deletes the code here and in Lemon Squeezy.".to_string(),
-                        confirm_label: "Delete".to_string(),
-                        busy,
-                        on_confirm: move |_| {
-                            let id = del_id.clone();
-                            let code = del_code.clone();
-                            saving_ids.write().push(id.clone());
-                            discount_message.set(String::new());
-                            discount_error.set(String::new());
-                            spawn_local(async move {
-                                match mutation("discount.remove", Some(json!({"id": id}))).await {
-                                    Ok(_) => {
-                                        discount_message.set(format!("Deleted code {code}."));
-                                        refresh_discounts();
-                                    }
-                                    Err(e) => {
-                                        discount_error.set(trpc_err_msg(e));
-                                        refresh_discounts();
-                                    }
-                                }
-                                saving_ids.write().retain(|x| x != &id);
-                                pending_delete.set(None);
-                            });
-                        },
-                        on_cancel: move |_| pending_delete.set(None),
-                    }
-                }
-            })
         }
     }
 }

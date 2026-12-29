@@ -4,8 +4,9 @@
 //! Server: `generator.runGeneration`, `generator.listJobs`, `admin.listGames`,
 //! `admin.setGamePublished`, and `/api/grids/:id` (admins may read drafts).
 
+use crate::components::admin::InlineConfirm;
 use crate::components::generation_progress::{GenerationProgress, Progress};
-use crate::components::ui::{self, ConfirmModal, Drawer};
+use crate::components::ui;
 use crate::net::{self, query, subscribe, Subscription};
 use crate::store::{use_app_state, Severity};
 use crate::Route;
@@ -651,116 +652,117 @@ pub fn AdminGames(mobile_ro: bool) -> Element {
     let status = gen_status.read().clone();
 
     rsx! {
-        div { class: "row admin-gap",
-            if !mobile_ro {
+        div { class: "admin-view", hidden: selected.read().is_some(),
+            div { class: "row admin-gap",
+                if !mobile_ro {
+                    Button {
+                        class: "pk-btn primary",
+                        disabled: status == "running",
+                        on_press: move |_| creating.toggle(),
+                        if status == "running" { "Generating…" } else if creating() { "Close" } else { "New puzzle" }
+                    }
+                }
                 Button {
-                    class: "pk-btn primary",
-                    disabled: status == "running",
-                    on_press: move |_| creating.set(true),
-                    if status == "running" { "Generating…" } else { "New puzzle" }
+                    disabled: loading() || jobs_loading(),
+                    on_press: move |_| reload.call(()),
+                    "Refresh"
                 }
             }
-            Button {
-                disabled: loading() || jobs_loading(),
-                on_press: move |_| reload.call(()),
-                "Refresh"
-            }
-        }
 
-        if status == "running" || status == "failed" {
-            div { class: "app-card admin-panel col admin-gap",
-                GenerationProgress {
-                    log: gen_log.read().clone(),
-                    progress: gen_progress.read().clone(),
-                    running: status == "running",
-                    status: status.clone(),
-                    elapsed_secs: elapsed_secs(),
-                }
-                if status == "failed" {
-                    div { class: "error", role: "alert", {gen_error.read().clone()} }
-                    div { class: "row admin-gap",
-                        Button { on_press: move |_| gen_status.set("idle".to_string()), "Dismiss" }
+            if creating() {
+                div { class: "col admin-gap", {params_form} }
+            }
+
+            if status == "running" || status == "failed" {
+                div { class: "app-card admin-panel col admin-gap",
+                    GenerationProgress {
+                        log: gen_log.read().clone(),
+                        progress: gen_progress.read().clone(),
+                        running: status == "running",
+                        status: status.clone(),
+                        elapsed_secs: elapsed_secs(),
+                    }
+                    if status == "failed" {
+                        div { class: "error", role: "alert", {gen_error.read().clone()} }
+                        div { class: "row admin-gap",
+                            Button { on_press: move |_| gen_status.set("idle".to_string()), "Dismiss" }
+                        }
                     }
                 }
             }
-        }
 
-        for message in [error.read().clone(), jobs_error.read().clone()] {
-            if !message.is_empty() {
-                div { class: "error", role: "alert", "{message}" }
+            for message in [error.read().clone(), jobs_error.read().clone()] {
+                if !message.is_empty() {
+                    div { class: "error", role: "alert", "{message}" }
+                }
             }
-        }
-        div { class: "admin-table-box",
-            {puzzle_table(
-                puzzle_rows(&drafts.read(), &live.read(), &jobs.read()),
-                loading(),
-                EventHandler::new(move |g| open_game.call(g)),
-            )}
-        }
-        if drafts_more() || live_more() {
-            Button {
-                disabled: loading(),
-                on_press: move |_| {
-                    if drafts_more() {
-                        load(false, drafts.peek().len(), drafts, drafts_more, loading, error);
-                    }
-                    if live_more() {
-                        load(true, live.peek().len(), live, live_more, loading, error);
-                    }
-                },
-                "Load more"
+            div { class: "admin-table-box",
+                {puzzle_table(
+                    puzzle_rows(&drafts.read(), &live.read(), &jobs.read()),
+                    loading(),
+                    EventHandler::new(move |g| open_game.call(g)),
+                )}
             }
-        }
-
-        if creating() {
-            Drawer {
-                title: "New puzzle".to_string(),
-                on_close: move |_| creating.set(false),
-                {params_form}
+            if drafts_more() || live_more() {
+                Button {
+                    disabled: loading(),
+                    on_press: move |_| {
+                        if drafts_more() {
+                            load(false, drafts.peek().len(), drafts, drafts_more, loading, error);
+                        }
+                        if live_more() {
+                            load(true, live.peek().len(), live, live_more, loading, error);
+                        }
+                    },
+                    "Load more"
+                }
             }
         }
 
         if let Some((id, title)) = selected() {
-            Drawer {
-                title,
-                on_close: move |_| selected.set(None),
-                div { class: "col admin-drafts-preview",
-                    p { class: "muted", if selected_live { "Live" } else { "Draft" } }
-                    div { class: "row admin-drafts-actions",
-                        if selected_live {
-                            Button {
-                                class: "pk-btn danger",
-                                disabled: busy(),
-                                on_press: move |_| confirm_unpublish.set(true),
-                                "Unpublish"
-                            }
-                            Link { to: Route::GameNew { id: id.clone() }, class: "pk-btn", "Play" }
-                        } else {
-                            Button {
-                                class: "pk-btn primary",
-                                disabled: busy(),
-                                on_press: move |_| set_published(true),
-                                if busy() { "Publishing…" } else { "Approve and publish" }
-                            }
+            div { class: "col admin-drafts-preview",
+                div { class: "row admin-drafts-actions",
+                    Button {
+                        on_press: move |_| {
+                            confirm_unpublish.set(false);
+                            selected.set(None);
+                        },
+                        "Back"
+                    }
+                    if selected_live {
+                        Button {
+                            class: "pk-btn danger",
+                            disabled: busy(),
+                            on_press: move |_| confirm_unpublish.set(true),
+                            "Unpublish"
+                        }
+                        Link { to: Route::GameNew { id: id.clone() }, class: "pk-btn", "Play" }
+                    } else {
+                        Button {
+                            class: "pk-btn primary",
+                            disabled: busy(),
+                            on_press: move |_| set_published(true),
+                            if busy() { "Publishing…" } else { "Approve and publish" }
                         }
                     }
-                    match preview() {
-                        None => rsx! { p { class: "muted", "Loading the grid…" } },
-                        Some(Err(e)) => rsx! { p { class: "error", role: "alert", "{e}" } },
-                        Some(Ok(p)) => rsx! { GridAndClues { preview: p } },
+                }
+                h2 { class: "admin-section-title", "{title}" }
+                p { class: "muted", if selected_live { "Live" } else { "Draft" } }
+                if confirm_unpublish() {
+                    InlineConfirm {
+                        title: "Unpublish this game?".to_string(),
+                        body: "It disappears from the public game list. Players' history stays.".to_string(),
+                        confirm_label: "Unpublish".to_string(),
+                        busy: busy(),
+                        on_confirm: move |_| set_published(false),
+                        on_cancel: move |_| confirm_unpublish.set(false),
                     }
                 }
-            }
-        }
-
-        if confirm_unpublish() {
-            ConfirmModal {
-                title: "Unpublish this game?".to_string(),
-                body: "It disappears from the public game list. Players' history stays.".to_string(),
-                confirm_label: "Unpublish".to_string(),
-                busy: busy(),
-                on_confirm: move |_| set_published(false),
-                on_cancel: move |_| confirm_unpublish.set(false),
+                match preview() {
+                    None => rsx! { p { class: "muted", "Loading the grid…" } },
+                    Some(Err(e)) => rsx! { p { class: "error", role: "alert", "{e}" } },
+                    Some(Ok(p)) => rsx! { GridAndClues { preview: p } },
+                }
             }
         }
     }

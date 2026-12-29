@@ -976,7 +976,7 @@ pub fn Games() -> Element {
     rsx! {
         style { {GAME_LIST_CSS} }
         style { {GAMES_CSS} }
-        {crate::workspace::render_workspace(&ws, body)}
+        {crate::workspace::render_workspace(&ws, body, &[])}
     }
 }
 
@@ -1003,8 +1003,7 @@ const GAMES_CSS: &str = "
   color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .games-join { display: flex; gap: .5rem; padding: .75rem 1rem;
   border-top: 1px solid var(--border-app); }
-.games-join .pk-input { flex: 1 1 auto; min-width: 0;
-  font-family: var(--mono, monospace); font-size: var(--fs-xs); }
+.games-join .pk-input { flex: 1 1 auto; min-width: 0; }
 .games-join-err { margin: 0; padding: 0 1rem .75rem; font-size: var(--fs-2xs);
   font-family: var(--mono, monospace); color: var(--color-error); }
 
@@ -1026,8 +1025,7 @@ const GAMES_CSS: &str = "
   padding: .35rem .5rem; }
 .games-search { display: flex; align-items: center; gap: .5rem; margin-left: auto;
   flex: 1 1 12rem; max-width: 18rem; min-width: 0; }
-.games-search .pk-input { flex: 1 1 auto; min-width: 0;
-  font-family: var(--mono, monospace); font-size: var(--fs-xs); }
+.games-search .pk-input { flex: 1 1 auto; min-width: 0; }
 
 .games-progress { display: flex; flex-direction: column; gap: .75rem; padding: .75rem 1rem; }
 .games-progress-foot { margin-left: 0; align-self: flex-start; }
@@ -1035,11 +1033,9 @@ const GAMES_CSS: &str = "
 @media (max-width: 760px) {
   /* Tap targets ≥44px, search takes the full row, no hover-stick. */
   .games-search { max-width: none; }
-  /* 2.75rem is 35.75px at the 13px root — the lesson styles.rs records
-     on .pk-btn applies here too: rems lie about targets. 44px, not rem. */
+  /* 2.75rem is 35.75px at panel-kit's 13px root, so this is 44px, not rem. */
   .games-continue-card { padding: 1rem; min-height: 44px; }
   .games-continue-card:hover { background: transparent; border-left-color: transparent; }
-  .games-join .pk-input { min-height: 44px; }
   .games-featured-cta { padding: .875rem 1.25rem; }
 }
 ";

@@ -748,8 +748,11 @@ fn assert_clues_safe(questions: &[QData]) -> Result<(), String> {
     Ok(())
 }
 
-/// Below the 30 minutes after which the reaper calls a job dead.
+/// The three model deadlines (theme, judge, title) add up to under the 30
+/// minutes after which the reaper calls a job dead.
 const JUDGE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(25 * 60);
+/// Theme answers are optional, so a slow model only costs the theme.
+const THEME_DEADLINE: std::time::Duration = std::time::Duration::from_secs(3 * 60);
 /// Requests in flight at once; more only queue on the model and time out.
 const MODEL_CONCURRENCY: usize = 2;
 
@@ -810,13 +813,16 @@ async fn theme_answers(
         return Ok(Vec::new());
     };
     let max = params.max_len.min(params.width.max(params.height));
-    cfg.theme_answers(
-        &cfg.client()?,
+    let client = cfg.client()?;
+    let ask = cfg.theme_answers(
+        &client,
         topic,
         params.min_len.max(0) as usize,
         max.max(0) as usize,
-    )
-    .await
+    );
+    tokio::time::timeout(THEME_DEADLINE, ask)
+        .await
+        .unwrap_or_else(|_| Err(format!("no reply in {}s", THEME_DEADLINE.as_secs())))
 }
 
 /// Judge gate: the writer clues every grid word and the judge reviews each one

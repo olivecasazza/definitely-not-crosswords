@@ -477,7 +477,10 @@ pub async fn job_create(input: &Value, ctx: &Ctx) -> Result<Value, String> {
     // 5. Render the grid response. We don't persist: this is the synchronous
     //    "preview" path. Use a deterministic pseudo-id (job:create doesn't mint
     //    a real jobId — the streaming subscription owns that).
-    let title = title.unwrap_or_else(|| gen.title.clone());
+    let title = match title {
+        Some(t) => t,
+        None => auto_title(&judge_setup, &topic, &gen.questions).await,
+    };
     let mut w = solver_width;
     let mut h = solver_height;
     for q in &gen.questions {
@@ -552,6 +555,16 @@ fn parse_params(input: &Value) -> Result<(Params, Value, Option<String>), String
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    if let Some(t) = &title {
+        if t.chars().count() > MAX_TITLE_CHARS {
+            return Err(format!(
+                "BAD_REQUEST: the title can be at most {MAX_TITLE_CHARS} characters"
+            ));
+        }
+        if safety::adult_topic(t) {
+            return Err("BAD_REQUEST: adult or offensive titles are not allowed".to_string());
+        }
+    }
     Ok((p, raw, title))
 }
 
@@ -648,7 +661,6 @@ struct QData {
 }
 
 struct GenResult {
-    title: String,
     questions: Vec<QData>,
     metrics: Value,
 }
@@ -694,11 +706,7 @@ fn build_result(
         "topic": topic, "width": p.width, "height": p.height, "targetWords": p.target,
         "placedWords": best.placed.len(), "seed": best.seed, "runs": p.runs, "score": best.score,
     });
-    Ok(GenResult {
-        title: format!("Generated: {topic}"),
-        questions,
-        metrics,
-    })
+    Ok(GenResult { questions, metrics })
 }
 
 /// Clue text reduced to its letters and digits, so two clues that differ only in
@@ -744,6 +752,53 @@ fn assert_clues_safe(questions: &[QData]) -> Result<(), String> {
 const JUDGE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(25 * 60);
 /// Requests in flight at once; more only queue on the model and time out.
 const MODEL_CONCURRENCY: usize = 2;
+
+/// Longest title a caller may set or the writer may propose.
+const MAX_TITLE_CHARS: usize = 80;
+/// The puzzle is already done when it is titled, so a slow model must not hold it.
+const TITLE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The topic as a title: "space exploration" -> "Space exploration".
+pub fn topic_title(topic: &str) -> String {
+    let mut chars = topic.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// A title for a puzzle whose creator gave none: the writer's, unless it is
+/// unavailable, slow, unsafe or gives away an answer; then the topic's.
+async fn auto_title(setup: &judge::JudgeSetup, topic: &str, questions: &[QData]) -> String {
+    let judge::JudgeSetup::Enabled(cfg) = setup else {
+        return topic_title(topic);
+    };
+    let answers: Vec<&str> = questions.iter().map(|q| q.answer.as_str()).collect();
+    let written = tokio::time::timeout(TITLE_DEADLINE, async {
+        cfg.title(&cfg.client()?, topic, &answers).await
+    })
+    .await
+    .unwrap_or_else(|_| Err("timed out".to_string()));
+    match written {
+        Ok(title) if title_ok(&title, &answers) => title,
+        Ok(title) => {
+            tracing::info!("title {title:?} rejected; using the topic");
+            topic_title(topic)
+        }
+        Err(e) => {
+            tracing::warn!("no title from the writer, using the topic: {e}");
+            topic_title(topic)
+        }
+    }
+}
+
+fn title_ok(title: &str, answers: &[&str]) -> bool {
+    !safety::adult_topic(title)
+        && !safety::blocked_gloss(title)
+        && !answers
+            .iter()
+            .any(|a| reveal::clue_reveals_answer(a, title))
+}
 
 /// Theme answers from the writer, when the model side is configured.
 async fn theme_answers(
@@ -1134,7 +1189,15 @@ pub async fn run_generation(
                 finalize_failed(&pool, &job_id, &e, &log, started_at, &user.id).await;
                 return fail(&emit_ws, Some(&job_id), e);
             }
-            let title = title.unwrap_or_else(|| gen.title.clone());
+            let title = match title {
+                Some(t) => t,
+                None => {
+                    emit(
+                        json!({ "type": "stage", "stage": "title", "message": "Choosing a title" }),
+                    );
+                    auto_title(&judge_setup, &topic_for_build, &gen.questions).await
+                }
+            };
             match finalize_success(
                 &pool,
                 &job_id,
@@ -1634,6 +1697,20 @@ mod tests {
     //! RBAC integration is covered separately by `tests/job_create_rbac.rs`.
 
     use super::*;
+
+    #[test]
+    fn titles_are_validated_and_never_prefixed() {
+        let input = |title: &str| json!({ "params": { "topic": "robots" }, "title": title });
+        assert_eq!(
+            parse_params(&input("  Iron Will ")).unwrap().2.as_deref(),
+            Some("Iron Will")
+        );
+        assert_eq!(parse_params(&input("   ")).unwrap().2, None);
+        assert!(parse_params(&input(&"a".repeat(MAX_TITLE_CHARS + 1))).is_err());
+        assert_eq!(topic_title("space exploration"), "Space exploration");
+        assert!(title_ok("Lost in Space", &["ORBIT"]));
+        assert!(!title_ok("Orbit City", &["ORBIT"]));
+    }
 
     #[test]
     fn answer_set_jaccard_is_case_insensitive_and_unique() {

@@ -119,6 +119,8 @@ const QUOTA_ERR_NEEDLE: &str = "Monthly generation limit reached";
 #[derive(Clone)]
 struct Recipe {
     topic: String,
+    /// Blank lets the server choose one.
+    title: String,
     width: i64,
     height: i64,
     min_word_length: i64,
@@ -129,6 +131,7 @@ struct Recipe {
 /// Exact `generator.runGeneration` input — mirrors admin_generator.rs.
 fn recipe_input(r: &Recipe) -> Value {
     json!({
+        "title": r.title,
         "params": {
             "topic": r.topic,
             "width": r.width,
@@ -359,6 +362,7 @@ pub fn GameNew(id: String) -> Element {
     // 0 = Play this puzzle (default), 1 = Create your own.
     let mut create_tab = use_signal(|| 0usize);
     let mut topic = use_signal(String::new);
+    let mut title = use_signal(String::new);
     // Index into GEN_SIZES; default M · 21×21.
     let mut size_idx = use_signal(|| 1usize);
     let mut advanced_open = use_signal(|| false);
@@ -482,6 +486,25 @@ pub fn GameNew(id: String) -> Element {
                                     oninput: move |e| topic.set(e.value()),
                                 }
                             }
+                            // Title
+                            div { style: "display: flex; flex-direction: column; gap: .375rem;",
+                                label {
+                                    r#for: "gn-title",
+                                    class: "muted",
+                                    style: "font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em;",
+                                    "Title (optional)"
+                                }
+                                input {
+                                    id: "gn-title",
+                                    class: "pk-input",
+                                    style: "width: 100%;",
+                                    r#type: "text",
+                                    maxlength: "80",
+                                    placeholder: "Leave blank and we'll choose one",
+                                    value: "{title}",
+                                    oninput: move |e| title.set(e.value()),
+                                }
+                            }
                             // Size
                             div { style: "display: flex; flex-direction: column; gap: .375rem;",
                                 span {
@@ -551,6 +574,7 @@ pub fn GameNew(id: String) -> Element {
                                         let (w, h) = GEN_SIZES[(*size_idx.read()).min(GEN_SIZES.len() - 1)];
                                         let recipe = Recipe {
                                             topic: t,
+                                            title: title.read().trim().to_string(),
                                             width: w,
                                             height: h,
                                             min_word_length: *min_len.read(),

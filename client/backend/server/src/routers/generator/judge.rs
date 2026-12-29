@@ -201,6 +201,28 @@ impl JudgeConfig {
         .await
     }
 
+    /// A title for the finished puzzle.
+    pub async fn title(
+        &self,
+        client: &reqwest::Client,
+        topic: &str,
+        answers: &[&str],
+    ) -> Result<String, String> {
+        let user = format!(
+            "Topic: {topic}\nWrite the title of this themed crossword: 2 to 5 words, playful, clearly about the topic, in title case. It must not contain any of the answers: {}.\nReply with ONLY JSON: {{\"title\": \"...\"}}",
+            answers.join(", ")
+        );
+        self.ask(
+            client,
+            &self.writer_model,
+            0.8,
+            WRITER_PROMPT,
+            user,
+            parse_title,
+        )
+        .await
+    }
+
     /// Write a clue for each of `wanted`; returns them by `Wanted::index`.
     pub async fn write_clues(
         &self,
@@ -316,17 +338,29 @@ async fn send_once(
         })
 }
 
-/// The `key` array of a JSON reply, tolerating fences or prose around it.
-fn array(content: &str, key: &str) -> Result<Vec<Value>, String> {
+/// The JSON object in a reply, tolerating fences or prose around it.
+fn object(content: &str) -> Result<Value, String> {
     let body = match (content.find('{'), content.rfind('}')) {
         (Some(a), Some(b)) if a < b => &content[a..=b],
         _ => return Err(format!("no JSON object: {}", snippet(content))),
     };
-    let v: Value = serde_json::from_str(body).map_err(|e| format!("{e}: {}", snippet(body)))?;
-    v[key]
+    serde_json::from_str(body).map_err(|e| format!("{e}: {}", snippet(body)))
+}
+
+/// The `key` array of a JSON reply.
+fn array(content: &str, key: &str) -> Result<Vec<Value>, String> {
+    object(content)?[key]
         .as_array()
         .cloned()
-        .ok_or_else(|| format!("no \"{key}\" array: {}", snippet(body)))
+        .ok_or_else(|| format!("no \"{key}\" array: {}", snippet(content)))
+}
+
+fn parse_title(content: &str) -> Result<String, String> {
+    object(content)?["title"]
+        .as_str()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty() && t.chars().count() <= super::MAX_TITLE_CHARS)
+        .ok_or_else(|| format!("no usable title: {}", snippet(content)))
 }
 
 /// One verdict per puzzle entry. Anything not explicitly accepted is rejected.
@@ -399,6 +433,17 @@ mod tests {
         use Verdict::*;
         assert_eq!(v, vec![Accept, BadAnswer, BadClue, BadClue]);
         assert!(parse_verdicts("all fine", 2).is_err());
+    }
+
+    #[test]
+    fn a_missing_empty_or_overlong_title_is_an_error() {
+        assert_eq!(
+            parse_title("```json\n{\"title\": \" Lost in Orbit \"}\n```").unwrap(),
+            "Lost in Orbit"
+        );
+        assert!(parse_title(r#"{"title": "  "}"#).is_err());
+        assert!(parse_title(r#"{"name": "x"}"#).is_err());
+        assert!(parse_title(&format!(r#"{{"title": "{}"}}"#, "a".repeat(200))).is_err());
     }
 
     #[test]

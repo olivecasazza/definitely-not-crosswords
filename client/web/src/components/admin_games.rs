@@ -90,6 +90,7 @@ struct ResultGame {
 #[derive(Clone)]
 struct GenForm {
     topic: String,
+    title: String,
     width: i64,
     height: i64,
     min_word_length: i64,
@@ -103,6 +104,7 @@ impl Default for GenForm {
     fn default() -> Self {
         Self {
             topic: "space exploration and planetary science".to_string(),
+            title: String::new(),
             width: 21,
             height: 21,
             min_word_length: 3,
@@ -116,6 +118,7 @@ impl Default for GenForm {
 
 fn form_to_json(f: &GenForm) -> Value {
     json!({
+        "title": f.title,
         "params": {
             "topic": f.topic,
             "width": f.width,
@@ -511,6 +514,22 @@ pub fn AdminGames(mobile_ro: bool) -> Element {
                     r#type: "text",
                     value: "{form.read().topic}",
                     oninput: move |e| form.write().topic = e.value(),
+                }
+            }
+            div { class: "col admin-grow-min0",
+                label {
+                    r#for: "title",
+                    class: "muted admin-label",
+                    "Title"
+                }
+                input {
+                    id: "title",
+                    class: "pk-input admin-input-full",
+                    r#type: "text",
+                    maxlength: "80",
+                    placeholder: "blank = chosen for you",
+                    value: "{form.read().title}",
+                    oninput: move |e| form.write().title = e.value(),
                 }
             }
         }

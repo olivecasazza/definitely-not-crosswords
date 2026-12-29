@@ -795,7 +795,7 @@ pub fn Profile() -> Element {
 
     rsx! {
         style { {PROFILE_CSS} }
-        {crate::workspace::render_workspace(&ws, body, &[])}
+        {crate::workspace::render_workspace(&ws, body)}
     }
 }
 

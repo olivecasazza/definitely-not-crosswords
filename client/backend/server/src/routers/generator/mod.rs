@@ -11,15 +11,19 @@ pub mod batch;
 mod cache;
 mod dict;
 mod embed;
+mod judge;
+mod reveal;
 mod safety;
 mod solver;
 use crate::ctx::{sanitised_db_error, Ctx};
 use crossword_auth::AuthContext;
 use crossword_db::{AuthUser, Capability};
+use futures_util::{StreamExt, TryStreamExt};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use solver::{Direction, Params};
 use sqlx::{PgPool, Row};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -64,7 +68,9 @@ async fn list_jobs(input: &Value, ctx: &Ctx) -> Result<Value, String> {
             SELECT j.id, j.status::text AS status, j.topic, j.width, j.height,
                    j.visibility::text AS visibility,
                    to_char(j."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
-                   g.id AS game_id, g.title AS game_title, g.published AS game_published
+                   g.id AS game_id, g.title AS game_title, g.published AS game_published, j.error,
+                   (j."createdById" = $2) AS mine,
+                   CASE WHEN j."createdById" = $2 AND j.status = 'RUNNING' THEN j."eventLog" END AS events
             FROM "CrosswordGenerationJob" j
             LEFT JOIN "Game" g ON g.id = j."resultGameId"
             ORDER BY j."createdAt" DESC
@@ -72,6 +78,7 @@ async fn list_jobs(input: &Value, ctx: &Ctx) -> Result<Value, String> {
             "#,
         )
         .bind(take)
+        .bind(&user.id)
         .fetch_all(&ctx.pool)
         .await
     } else {
@@ -80,7 +87,9 @@ async fn list_jobs(input: &Value, ctx: &Ctx) -> Result<Value, String> {
             SELECT j.id, j.status::text AS status, j.topic, j.width, j.height,
                    j.visibility::text AS visibility,
                    to_char(j."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
-                   g.id AS game_id, g.title AS game_title, g.published AS game_published
+                   g.id AS game_id, g.title AS game_title, g.published AS game_published, j.error,
+                   (j."createdById" = $2) AS mine,
+                   CASE WHEN j."createdById" = $2 AND j.status = 'RUNNING' THEN j."eventLog" END AS events
             FROM "CrosswordGenerationJob" j
             LEFT JOIN "Game" g ON g.id = j."resultGameId"
             WHERE j.visibility = 'PUBLIC' OR j."createdById" = $2
@@ -109,12 +118,15 @@ async fn list_jobs(input: &Value, ctx: &Ctx) -> Result<Value, String> {
             json!({
                 "id": r.get::<String, _>("id"),
                 "status": r.get::<String, _>("status"),
+                "mine": r.get::<Option<bool>, _>("mine").unwrap_or(false),
+                "events": r.get::<Option<Value>, _>("events"),
                 "topic": r.get::<String, _>("topic"),
                 "width": r.get::<i32, _>("width"),
                 "height": r.get::<i32, _>("height"),
                 "visibility": r.get::<String, _>("visibility"),
                 "createdAt": r.get::<Option<String>, _>("created_at"),
                 "resultGame": result_game,
+                "error": r.get::<Option<String>, _>("error"),
             })
         })
         .collect();
@@ -383,6 +395,13 @@ pub async fn job_create(input: &Value, ctx: &Ctx) -> Result<Value, String> {
     // 3. Param validation — anything structural returns BAD_REQUEST so the
     //    client surfaces "fix the recipe" instead of retrying forever.
     let (params, raw_params, title) = parse_params(input)?;
+    let judge_setup = judge::setup_from_env();
+    if let judge::JudgeSetup::Partial(missing) = &judge_setup {
+        return Err(format!(
+            "INTERNAL: clue judge is partially configured (missing {}); JUDGE_BASE_URL, JUDGE_MODEL and JUDGE_API_KEY must be set together",
+            missing.join(", ")
+        ));
+    }
 
     // 4. Build the dictionary + run the solver. The DB fetch is async; the
     //    embedding scoring and grid search are CPU-bound and run inside a
@@ -397,39 +416,63 @@ pub async fn job_create(input: &Value, ctx: &Ctx) -> Result<Value, String> {
         Ok(r) => r,
         Err(e) => return Err(format!("INTERNAL: {e}")),
     };
+    let theme = theme_answers(&judge_setup, &topic, &params)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!("no theme answers: {e}");
+            Vec::new()
+        });
     let topic_for_blocking = topic.clone();
-    // `params` is consumed by the blocking task; capture only the dimensions
-    // we still need for the response bounding box (cheap, no clone of `Params`).
+    // `params` is cloned for the blocking task; the original stays here for
+    // the judge pass and the response bounding box.
     let solver_width = params.width;
     let solver_height = params.height;
-    let blocking = tokio::task::spawn_blocking(move || -> Result<GenResult, String> {
-        // No live progress events here — the client gets the result inline.
-        let mut noop = |_ev: Value| {};
-        let dictionary = dict::build_dictionary(rows, &topic_for_blocking, &mut noop)?;
-        let seed_base = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or(0);
-        let best = solver::generate_best(&dictionary, &params, seed_base, &mut noop)?;
-        solver::validate_grid(
-            &best.grid,
-            &best.placed,
-            &dictionary.dictionary_set,
-            &params,
-        )?;
-        Ok(build_result(
-            &best,
-            &dictionary,
-            &params,
-            &topic_for_blocking,
-        ))
-    })
+    let params_for_blocking = params.clone();
+    let blocking = tokio::task::spawn_blocking(
+        move || -> Result<(dict::Dictionary, solver::Best, u32), String> {
+            // No live progress events here — the client gets the result inline.
+            let mut noop = |_ev: Value| {};
+            let dictionary = dict::build_dictionary(rows, &topic_for_blocking, &theme, &mut noop)?;
+            let seed_base = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos())
+                .unwrap_or(0);
+            let best =
+                solver::generate_best(&dictionary, &params_for_blocking, seed_base, &mut noop)?;
+            solver::validate_grid(
+                &best.grid,
+                &best.placed,
+                &dictionary.dictionary_set,
+                &params_for_blocking,
+            )?;
+            Ok((dictionary, best, seed_base))
+        },
+    )
     .await;
 
-    let gen = match blocking {
+    let (dictionary, best, seed_base) = match blocking {
         Ok(inner) => inner?,
         Err(join_err) => return Err(format!("INTERNAL: generation task failed: {join_err}")),
     };
+
+    // 4b. Judge gate (when configured): the preview must not show a clue the
+    // persisted path would never ship. Network-bound, so it runs on the
+    // runtime; any re-solve inside is spawn_blocking'd by `judge_pass`.
+    let (dictionary, best, chosen) = match &judge_setup {
+        judge::JudgeSetup::Enabled(cfg) => {
+            let emit: Arc<dyn Fn(Value) + Send + Sync> = Arc::new(|_: Value| {});
+            judge_pass(cfg, dictionary, best, &params, &topic, seed_base, &emit)
+                .await
+                .map_err(|e| format!("INTERNAL: {e}"))?
+        }
+        _ => (dictionary, best, HashMap::new()),
+    };
+
+    let gen = build_result(&best, &dictionary, &params, &topic, &chosen)
+        .map_err(|e| format!("INTERNAL: {e}"))?;
+    // Final invariant guard: nothing that reveals its answer leaves the
+    // generator, persisted or not.
+    assert_clues_safe(&gen.questions).map_err(|e| format!("INTERNAL: {e}"))?;
 
     // 5. Render the grid response. We don't persist: this is the synchronous
     //    "preview" path. Use a deterministic pseudo-id (job:create doesn't mint
@@ -610,31 +653,318 @@ struct GenResult {
     metrics: Value,
 }
 
-fn build_result(best: &solver::Best, d: &dict::Dictionary, p: &Params, topic: &str) -> GenResult {
+/// Assemble the final question list from the winning grid. `chosen` maps a
+/// word to the clue the judge accepted for it (empty when the judge is off);
+/// the first leak-free candidate is the fallback. The old `Related to {topic}`
+/// fallback is gone: the topic itself can be an answer (topic "Fire", answer
+/// FIRE), which would violate the no-leak invariant.
+fn build_result(
+    best: &solver::Best,
+    d: &dict::Dictionary,
+    p: &Params,
+    topic: &str,
+    chosen: &HashMap<String, String>,
+) -> Result<GenResult, String> {
+    let mut used: HashSet<String> = HashSet::new();
     let questions = solver::number_words(&best.placed)
         .into_iter()
-        .map(|(w, number)| QData {
-            number,
-            question_text: d
-                .clue_by_word
+        .map(|(w, number)| -> Result<QData, String> {
+            let question_text = chosen
                 .get(&w.word)
+                .or_else(|| {
+                    d.clue_candidates
+                        .get(&w.word)?
+                        .iter()
+                        .find(|c| !used.contains(&clue_key(c)))
+                })
                 .cloned()
-                .unwrap_or_else(|| format!("Related to {topic}")),
-            answer: w.word.to_uppercase(),
-            root_x: w.x,
-            root_y: w.y,
-            direction: w.dir,
+                .ok_or_else(|| format!("no unused clue for {}", w.word))?;
+            used.insert(clue_key(&question_text));
+            Ok(QData {
+                number,
+                question_text,
+                answer: w.word.to_uppercase(),
+                root_x: w.x,
+                root_y: w.y,
+                direction: w.dir,
+            })
         })
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, String>>()?;
     let metrics = json!({
         "topic": topic, "width": p.width, "height": p.height, "targetWords": p.target,
         "placedWords": best.placed.len(), "seed": best.seed, "runs": p.runs, "score": best.score,
     });
-    GenResult {
+    Ok(GenResult {
         title: format!("Generated: {topic}"),
         questions,
         metrics,
+    })
+}
+
+/// Clue text reduced to its letters and digits, so two clues that differ only in
+/// case or punctuation count as the same question.
+fn clue_key(clue: &str) -> String {
+    clue.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Indices of clues that repeat an earlier one.
+fn repeated_clues(questions: &[QData]) -> Vec<usize> {
+    let mut seen = HashSet::new();
+    (0..questions.len())
+        .filter(|&i| !seen.insert(clue_key(&questions[i].question_text)))
+        .collect()
+}
+
+/// Final invariant guard: no repeated clue, and no clue revealing its answer, may be
+/// returned or persisted, whatever path produced the list. Candidate clues are
+/// leak-filtered when the dictionary is built (`dict::build_dictionary`); this
+/// re-checks the assembled result before it leaves the generator.
+fn assert_clues_safe(questions: &[QData]) -> Result<(), String> {
+    for q in questions {
+        if reveal::clue_reveals_answer(&q.answer, &q.question_text) {
+            return Err(format!(
+                "internal: clue for {} reveals the answer: {}",
+                q.answer, q.question_text
+            ));
+        }
     }
+    if let Some(&i) = repeated_clues(questions).first() {
+        return Err(format!(
+            "internal: repeated clue: {}",
+            questions[i].question_text
+        ));
+    }
+    Ok(())
+}
+
+/// Below the 30 minutes after which the reaper calls a job dead.
+const JUDGE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(25 * 60);
+/// Requests in flight at once; more only queue on the model and time out.
+const MODEL_CONCURRENCY: usize = 2;
+
+/// Theme answers from the writer, when the model side is configured.
+async fn theme_answers(
+    setup: &judge::JudgeSetup,
+    topic: &str,
+    params: &Params,
+) -> Result<Vec<(String, String)>, String> {
+    let judge::JudgeSetup::Enabled(cfg) = setup else {
+        return Ok(Vec::new());
+    };
+    let max = params.max_len.min(params.width.max(params.height));
+    cfg.theme_answers(
+        &cfg.client()?,
+        topic,
+        params.min_len.max(0) as usize,
+        max.max(0) as usize,
+    )
+    .await
+}
+
+/// Judge gate: the writer clues every grid word and the judge reviews each one
+/// against the whole puzzle. A weak clue is rewritten; a too-basic answer, or
+/// one that stays unclueable, is dropped and the grid re-solved, favouring the
+/// words already accepted. If anything is still unaccepted after the last
+/// round, the job fails: rejected clues are never shipped.
+async fn judge_pass(
+    cfg: &judge::JudgeConfig,
+    dict: dict::Dictionary,
+    best: solver::Best,
+    params: &Params,
+    topic: &str,
+    seed_base: u32,
+    emit: &Arc<dyn Fn(Value) + Send + Sync>,
+) -> Result<(dict::Dictionary, solver::Best, HashMap<String, String>), String> {
+    tokio::time::timeout(
+        JUDGE_DEADLINE,
+        judge_rounds(cfg, dict, best, params, topic, seed_base, emit),
+    )
+    .await
+    .map_err(|_| "the judge ran out of time; no game was saved".to_string())?
+}
+
+async fn judge_rounds(
+    cfg: &judge::JudgeConfig,
+    dict: dict::Dictionary,
+    best: solver::Best,
+    params: &Params,
+    topic: &str,
+    seed_base: u32,
+    emit: &Arc<dyn Fn(Value) + Send + Sync>,
+) -> Result<(dict::Dictionary, solver::Best, HashMap<String, String>), String> {
+    const MAX_ROUNDS: usize = 12;
+    /// Rejected clues for one answer before the answer itself is dropped.
+    const MAX_CLUE_TRIES: usize = 4;
+
+    let client = cfg.client()?;
+    let mut dict = dict;
+    let mut best = best;
+    let mut accepted: HashMap<String, String> = HashMap::new();
+    let mut rejected: HashMap<String, Vec<String>> = HashMap::new();
+    let mut tries: HashMap<String, usize> = HashMap::new();
+    let mut excluded: HashSet<String> = HashSet::new();
+
+    for round in 0..MAX_ROUNDS {
+        let words: Vec<String> = solver::number_words(&best.placed)
+            .into_iter()
+            .map(|(w, _)| w.word)
+            .collect();
+        let pending: Vec<usize> = (0..words.len())
+            .filter(|&i| !accepted.contains_key(&words[i]))
+            .collect();
+        if pending.is_empty() {
+            return Ok((dict, best, accepted));
+        }
+        emit(json!({
+            "type": "stage", "stage": "judging",
+            "message": format!(
+                "Round {}/{}: writing and judging {} of {} clues",
+                round + 1, MAX_ROUNDS, pending.len(), words.len()
+            ),
+        }));
+
+        let wanted: Vec<judge::Wanted> = pending
+            .iter()
+            .map(|&i| judge::Wanted {
+                index: i,
+                answer: words[i].to_uppercase(),
+                hint: dict
+                    .clue_by_word
+                    .get(&words[i])
+                    .cloned()
+                    .unwrap_or_default(),
+                rejected: rejected.get(&words[i]).cloned().unwrap_or_default(),
+            })
+            .collect();
+        let taken: Vec<String> = words
+            .iter()
+            .filter_map(|w| accepted.get(w).cloned())
+            .collect();
+        // Collected first: a lazily mapped borrowing stream is not `Send` enough to spawn.
+        let writing: Vec<_> = wanted
+            .chunks(cfg.batch_size)
+            .map(|batch| cfg.write_clues(&client, batch, &taken))
+            .collect();
+        let written = futures_util::stream::iter(writing)
+            .buffered(MODEL_CONCURRENCY)
+            .try_collect::<Vec<_>>()
+            .await?;
+        let written: HashMap<usize, String> = written.into_iter().flatten().collect();
+
+        // Leaks and repeats need no model.
+        let mut used: HashSet<String> = accepted.values().map(|c| clue_key(c)).collect();
+        let mut puzzle: Vec<(String, String)> = words
+            .iter()
+            .map(|w| {
+                (
+                    w.to_uppercase(),
+                    accepted.get(w).cloned().unwrap_or_default(),
+                )
+            })
+            .collect();
+        let mut review = Vec::new();
+        for &i in &pending {
+            let Some(clue) = written.get(&i) else {
+                *tries.entry(words[i].clone()).or_default() += 1;
+                continue;
+            };
+            if reveal::clue_reveals_answer(&words[i], clue)
+                || safety::blocked_gloss(clue)
+                || !used.insert(clue_key(clue))
+            {
+                rejected
+                    .entry(words[i].clone())
+                    .or_default()
+                    .push(clue.clone());
+                *tries.entry(words[i].clone()).or_default() += 1;
+                continue;
+            }
+            puzzle[i].1 = clue.clone();
+            review.push(i);
+        }
+
+        // Collected first: a lazily mapped borrowing stream is not `Send` enough to spawn.
+        let judging: Vec<_> = review
+            .chunks(cfg.batch_size)
+            .map(|batch| cfg.judge_batch(&client, &puzzle, batch))
+            .collect();
+        let verdicts = futures_util::stream::iter(judging)
+            .buffered(MODEL_CONCURRENCY)
+            .try_collect::<Vec<_>>()
+            .await?;
+        let mut drop = Vec::new();
+        for (&i, verdict) in review.iter().zip(verdicts.into_iter().flatten()) {
+            let (word, clue) = (&words[i], &puzzle[i].1);
+            match verdict {
+                judge::Verdict::Accept => {
+                    accepted.insert(word.clone(), clue.clone());
+                }
+                judge::Verdict::BadClue => {
+                    emit(json!({
+                        "type": "log", "level": "warn",
+                        "message": format!("Rejected clue for {}: {clue}", word.to_uppercase()),
+                    }));
+                    rejected.entry(word.clone()).or_default().push(clue.clone());
+                    *tries.entry(word.clone()).or_default() += 1;
+                }
+                judge::Verdict::BadAnswer => {
+                    emit(json!({
+                        "type": "log", "level": "warn",
+                        "message": format!("Rejected answer {}: too basic or not fit to print", word.to_uppercase()),
+                    }));
+                    drop.push(word.clone());
+                }
+            }
+        }
+        drop.extend(
+            words
+                .iter()
+                .filter(|w| {
+                    !accepted.contains_key(*w)
+                        && tries.get(*w).is_some_and(|&n| n >= MAX_CLUE_TRIES)
+                        && !drop.contains(w)
+                })
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
+
+        if !drop.is_empty() && round + 1 < MAX_ROUNDS {
+            excluded.extend(drop);
+            emit(json!({
+                "type": "stage", "stage": "solving",
+                "message": format!("Re-solving without {} rejected word(s)", excluded.len()),
+            }));
+            let excl = excluded.clone();
+            let keep: Vec<String> = accepted.keys().cloned().collect();
+            let p = params.clone();
+            let emit_src = emit.clone();
+            // The same seed keeps the new grid as close to the old one as possible.
+            let (d2, b2) = tokio::task::spawn_blocking(
+                move || -> Result<(dict::Dictionary, solver::Best), String> {
+                    let mut d = dict.excluding(&excl);
+                    for w in keep {
+                        d.topic_scores.insert(w.clone(), 1.0);
+                        d.topic_words.insert(w);
+                    }
+                    let mut em = move |ev: Value| emit_src(ev);
+                    let b = solver::generate_best(&d, &p, seed_base, &mut em)?;
+                    solver::validate_grid(&b.grid, &b.placed, &d.dictionary_set, &p)?;
+                    Ok((d, b))
+                },
+            )
+            .await
+            .map_err(|e| format!("re-solve task failed: {e}"))??;
+            dict = d2;
+            best = b2;
+        }
+    }
+
+    Err(format!(
+        "the judge did not accept a full {topic} puzzle after {MAX_ROUNDS} rounds; no game was saved"
+    ))
 }
 
 /// Load the dictionary and embed every candidate word once, so the first
@@ -654,7 +984,7 @@ pub async fn warm_caches(pool: PgPool) {
         }
     };
     let built = tokio::task::spawn_blocking(move || {
-        dict::build_dictionary(rows, "general knowledge", &mut |_| {}).map(|_| ())
+        dict::build_dictionary(rows, "general knowledge", &[], &mut |_| {}).map(|_| ())
     })
     .await;
     match built {
@@ -692,6 +1022,13 @@ pub async fn run_generation(
         Ok(v) => v,
         Err(e) => return fail(&emit_ws, None, e),
     };
+    let judge_setup = judge::setup_from_env();
+    if let judge::JudgeSetup::Partial(missing) = &judge_setup {
+        return fail(&emit_ws, None, format!(
+            "clue judge is partially configured (missing {}); JUDGE_BASE_URL, JUDGE_MODEL and JUDGE_API_KEY must be set together",
+            missing.join(", ")
+        ));
+    }
     let is_unlimited = match check_quota(&pool, &user).await {
         Ok(u) => u,
         Err(e) => return fail(&emit_ws, None, e),
@@ -703,6 +1040,13 @@ pub async fn run_generation(
     };
     emit(json!({ "type": "started", "jobId": job_id }));
     write_audit_log(&pool, &job_id, &user.id, "job_started", json!({})).await;
+    // The socket is the only live view of a run; save the log as it grows so a
+    // reloaded page can pick the run up through `listJobs`.
+    let _flusher = AbortOnDrop(tokio::spawn(flush_event_log(
+        pool.clone(),
+        job_id.clone(),
+        log.clone(),
+    )));
 
     let rows = match dict::fetch_rows(&pool, &params).await {
         Ok(r) => r,
@@ -718,19 +1062,30 @@ pub async fn run_generation(
         .and_then(|v| v.as_str())
         .unwrap_or_default()
         .to_string();
+    emit(
+        json!({ "type": "stage", "stage": "theme", "message": "Asking the writer for theme answers" }),
+    );
+    let theme = theme_answers(&judge_setup, &topic, &params)
+        .await
+        .unwrap_or_else(|e| {
+            emit(json!({ "type": "log", "level": "warn", "message": format!("No theme answers, using the dictionary only: {e}") }));
+            Vec::new()
+        });
+    let topic_for_build = topic.clone();
+    let params_for_blocking = params.clone();
     let emit_blocking = emit.clone();
     let blocking = tokio::task::spawn_blocking(move || {
         let mut em = |ev: Value| emit_blocking(ev);
-        (|| -> Result<GenResult, String> {
+        (|| -> Result<(dict::Dictionary, solver::Best, u32), String> {
             em(json!({ "type": "stage", "stage": "loading-dictionary", "message": "Loading dictionary and scoring candidates" }));
-            let dictionary = dict::build_dictionary(rows, &topic, &mut em)?;
-            em(json!({ "type": "stage", "stage": "solving", "message": format!("Generating crossword grids ({} runs)", params.runs) }));
+            let dictionary = dict::build_dictionary(rows, &topic, &theme, &mut em)?;
+            em(json!({ "type": "stage", "stage": "solving", "message": format!("Generating crossword grids ({} runs)", params_for_blocking.runs) }));
             let seed_base = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
-            let best = solver::generate_best(&dictionary, &params, seed_base, &mut em)?;
+            let best = solver::generate_best(&dictionary, &params_for_blocking, seed_base, &mut em)?;
             em(json!({ "type": "stage", "stage": "validating", "message": "Validating winning grid" }));
-            solver::validate_grid(&best.grid, &best.placed, &dictionary.dictionary_set, &params)?;
+            solver::validate_grid(&best.grid, &best.placed, &dictionary.dictionary_set, &params_for_blocking)?;
             em(json!({ "type": "log", "level": "info", "message": format!("Best grid: {} words placed (score {}, seed {})", best.placed.len(), best.score, best.seed) }));
-            Ok(build_result(&best, &dictionary, &params, &topic))
+            Ok((dictionary, best, seed_base))
         })()
     })
     .await;
@@ -741,7 +1096,44 @@ pub async fn run_generation(
     };
 
     match result {
-        Ok(gen) => {
+        Ok((dictionary, best, seed_base)) => {
+            // ── judge gate: every clue must pass the newspaper-quality review
+            // before the game is persisted. Network-bound, so it runs on the
+            // runtime; any CPU re-solve inside is spawn_blocking'd.
+            let (dictionary, best, chosen) = match &judge_setup {
+                judge::JudgeSetup::Enabled(cfg) => {
+                    match judge_pass(
+                        cfg,
+                        dictionary,
+                        best,
+                        &params,
+                        &topic_for_build,
+                        seed_base,
+                        &emit,
+                    )
+                    .await
+                    {
+                        Ok(v) => v,
+                        Err(e) => {
+                            finalize_failed(&pool, &job_id, &e, &log, started_at, &user.id).await;
+                            return fail(&emit_ws, Some(&job_id), e);
+                        }
+                    }
+                }
+                _ => (dictionary, best, HashMap::new()),
+            };
+            let gen = match build_result(&best, &dictionary, &params, &topic_for_build, &chosen) {
+                Ok(g) => g,
+                Err(e) => {
+                    finalize_failed(&pool, &job_id, &e, &log, started_at, &user.id).await;
+                    return fail(&emit_ws, Some(&job_id), e);
+                }
+            };
+            // Final invariant guard: nothing that reveals its answer is persisted.
+            if let Err(e) = assert_clues_safe(&gen.questions) {
+                finalize_failed(&pool, &job_id, &e, &log, started_at, &user.id).await;
+                return fail(&emit_ws, Some(&job_id), e);
+            }
             let title = title.unwrap_or_else(|| gen.title.clone());
             match finalize_success(
                 &pool,
@@ -778,6 +1170,43 @@ pub async fn run_generation(
         Err(e) => {
             finalize_failed(&pool, &job_id, &e, &log, started_at, &user.id).await;
             fail(&emit_ws, Some(&job_id), e);
+        }
+    }
+}
+
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// One writer, whole-log snapshots, only while the row is still RUNNING: a late
+/// flush can never overwrite the final log.
+async fn flush_event_log(pool: PgPool, job_id: String, log: Arc<std::sync::Mutex<Vec<Value>>>) {
+    let mut written = 0;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let events = {
+            let log = log.lock().unwrap();
+            if log.len() == written {
+                continue;
+            }
+            log.clone()
+        };
+        let count = events.len();
+        let saved = sqlx::query(
+            r#"UPDATE "CrosswordGenerationJob" SET "eventLog" = $2::jsonb, "updatedAt" = now()
+               WHERE id = $1 AND status = 'RUNNING'::"GenerationStatus""#,
+        )
+        .bind(&job_id)
+        .bind(json!(events))
+        .execute(&pool)
+        .await;
+        match saved {
+            Ok(_) => written = count,
+            Err(e) => tracing::warn!("save generation progress: {e}"),
         }
     }
 }
@@ -1211,6 +1640,51 @@ mod tests {
         let a = vec!["cat".into(), "CAT".into(), "dog".into()];
         let b = vec!["cat".into(), "owl".into()];
         assert!((answer_set_jaccard(&a, &b) - 1.0 / 3.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn repeated_clues_are_found_ignoring_case_and_punctuation() {
+        let q = |answer: &str, clue: &str| QData {
+            number: 1,
+            answer: answer.into(),
+            question_text: clue.into(),
+            root_x: 0,
+            root_y: 0,
+            direction: Direction::Across,
+        };
+        let qs = [
+            q("PRESENTLY", "in the near future"),
+            q("ORBIT", "path of a satellite"),
+            q("SOON", "In the near future."),
+        ];
+        assert_eq!(repeated_clues(&qs), vec![2]);
+        assert!(assert_clues_safe(&qs).is_err());
+    }
+
+    #[test]
+    fn assert_clues_safe_rejects_revealing_clues() {
+        let mut qs = vec![
+            QData {
+                number: 1,
+                answer: "FIRE".into(),
+                question_text: "to set fire".into(),
+                root_x: 0,
+                root_y: 0,
+                direction: Direction::Across,
+            },
+            QData {
+                number: 2,
+                answer: "FIRE".into(),
+                question_text: "to set ablaze".into(),
+                root_x: 0,
+                root_y: 2,
+                direction: Direction::Across,
+            },
+        ];
+        let err = assert_clues_safe(&qs).unwrap_err();
+        assert!(err.contains("reveals the answer"), "got: {err}");
+        qs.remove(0);
+        assert!(assert_clues_safe(&qs).is_ok());
     }
     /// A canonical "small cross" grid — two ACROSS words + one DOWN word in a
     /// 5×3 bounding box, with one valid ACROSS/DOWN crossing. Mirrors what the

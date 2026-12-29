@@ -214,6 +214,24 @@ spec:
                   name: {{ include "definitely-not-crosswords.fullname" . }}-secrets
                   key: DATABASE_URL
                   {{- end }}
+            {{- if .Values.judge.enabled }}
+            # Clue quality judge; the key is JUDGE_API_KEY in judge.existingSecret.
+            - name: JUDGE_BASE_URL
+              value: {{ .Values.judge.baseUrl | quote }}
+            - name: JUDGE_MODEL
+              value: {{ .Values.judge.model | quote }}
+            - name: JUDGE_WRITER_MODEL
+              value: {{ .Values.judge.writerModel | quote }}
+            - name: JUDGE_BATCH_SIZE
+              value: {{ .Values.judge.batchSize | quote }}
+            - name: JUDGE_TIMEOUT_SECS
+              value: {{ .Values.judge.timeoutSecs | quote }}
+            - name: JUDGE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.judge.existingSecret | quote }}
+                  key: JUDGE_API_KEY
+            {{- end }}
             {{- if .Values.mail.existingSecret }}
             - name: SMTP_USER
               valueFrom:

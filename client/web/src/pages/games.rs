@@ -976,7 +976,7 @@ pub fn Games() -> Element {
     rsx! {
         style { {GAME_LIST_CSS} }
         style { {GAMES_CSS} }
-        {crate::workspace::render_workspace(&ws, body, &[])}
+        {crate::workspace::render_workspace(&ws, body)}
     }
 }
 

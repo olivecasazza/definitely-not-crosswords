@@ -165,7 +165,7 @@ fn GuestHome() -> Element {
 
     rsx! {
         style { {HOME_CSS} }
-        {crate::workspace::render_workspace(&ws, body, &[])}
+        {crate::workspace::render_workspace(&ws, body)}
     }
 }
 
@@ -643,7 +643,7 @@ fn Dashboard() -> Element {
     rsx! {
         style { {GAME_LIST_CSS} }
         style { {HOME_DASH_CSS} }
-        {crate::workspace::render_workspace(&ws, body, &[])}
+        {crate::workspace::render_workspace(&ws, body)}
     }
 }
 

@@ -5,6 +5,7 @@
 //! part off the tokio runtime.
 
 use super::embed::{self, Candidate};
+use super::reveal;
 use super::safety;
 use super::solver::Params;
 use crate::ctx::sanitised_db_error;
@@ -22,8 +23,61 @@ pub struct Dictionary {
     pub quality_scores: HashMap<String, i32>,
     pub frequency_scores: HashMap<String, f64>,
     pub clue_by_word: HashMap<String, String>,
+    /// Every leak-free, unblocked clue candidate for a word, best first. The
+    /// judge loop moves a word to its next candidate when one is rejected; a
+    /// word absent from this map has no safe clue and is not in the dictionary.
+    pub clue_candidates: HashMap<String, Vec<String>>,
     pub by_letter: HashMap<u8, Vec<String>>,
     pub by_length: HashMap<usize, Vec<String>>,
+}
+
+impl Dictionary {
+    /// A copy without `words`, with the solver indexes filtered to the kept
+    /// words. Pure CPU work on data that already exists — the embedding scores
+    /// are NOT recomputed (that is the ~40 s part) — so the judge's re-solve
+    /// loop can drop words cheaply between rounds.
+    pub fn excluding(&self, words: &HashSet<String>) -> Dictionary {
+        let kept = |w: &String| !words.contains(w);
+        Dictionary {
+            dictionary_set: self
+                .dictionary_set
+                .iter()
+                .filter(|w| kept(w))
+                .cloned()
+                .collect(),
+            topic_words: self
+                .topic_words
+                .iter()
+                .filter(|w| kept(w))
+                .cloned()
+                .collect(),
+            topic_scores: self.topic_scores.clone(),
+            quality_scores: self.quality_scores.clone(),
+            frequency_scores: self.frequency_scores.clone(),
+            clue_by_word: self
+                .clue_by_word
+                .iter()
+                .filter(|(w, _)| kept(w))
+                .map(|(w, c)| (w.clone(), c.clone()))
+                .collect(),
+            clue_candidates: self
+                .clue_candidates
+                .iter()
+                .filter(|(w, _)| kept(w))
+                .map(|(w, c)| (w.clone(), c.clone()))
+                .collect(),
+            by_letter: self
+                .by_letter
+                .iter()
+                .map(|(b, ws)| (*b, ws.iter().filter(|w| kept(w)).cloned().collect()))
+                .collect(),
+            by_length: self
+                .by_length
+                .iter()
+                .map(|(l, ws)| (*l, ws.iter().filter(|w| kept(w)).cloned().collect()))
+                .collect(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -44,11 +98,15 @@ pub struct RawRow {
 pub async fn fetch_rows(pool: &PgPool, p: &Params) -> Result<Vec<RawRow>, String> {
     let all = super::cache::rows(|| load_all_rows(pool)).await?;
     let range = p.min_len.max(0) as usize..=p.max_len.max(0) as usize;
-    Ok(all
-        .iter()
-        .filter(|r| range.contains(&r.word.len()))
-        .cloned()
-        .collect())
+    // Cloning tens of thousands of rows is CPU work: not on an async worker.
+    tokio::task::spawn_blocking(move || {
+        all.iter()
+            .filter(|r| range.contains(&r.word.len()))
+            .cloned()
+            .collect()
+    })
+    .await
+    .map_err(|e| format!("dictionary filter failed: {e}"))
 }
 
 async fn load_all_rows(pool: &PgPool) -> Result<Vec<RawRow>, String> {
@@ -265,6 +323,7 @@ fn normalize_relevance(raw: HashMap<String, f64>) -> HashMap<String, f64> {
 pub fn build_dictionary(
     rows: Vec<RawRow>,
     topic: &str,
+    theme: &[(String, String)],
     emit: &mut dyn FnMut(Value),
 ) -> Result<Dictionary, String> {
     let frequency = load_frequency_scores();
@@ -272,9 +331,27 @@ pub fn build_dictionary(
     struct Scored {
         word: String,
         defs: Vec<Def>,
+        clues: Vec<String>,
         frequency: f64,
         quality: i32,
     }
+    // Theme answers proposed by the writer join the pool, WordNet or not. Their
+    // hint only informs the clue writer; it is never shipped as a clue.
+    let themed: HashSet<&str> = theme.iter().map(|(w, _)| w.as_str()).collect();
+    let mut rows = rows;
+    let known: HashSet<String> = rows.iter().map(|r| r.word.clone()).collect();
+    rows.extend(
+        theme
+            .iter()
+            .filter(|(w, _)| !known.contains(w))
+            .map(|(w, hint)| RawRow {
+                word: w.clone(),
+                defs: vec![Def {
+                    pos: "NOUN".to_string(),
+                    gloss: hint.clone(),
+                }],
+            }),
+    );
     let total_rows = rows.len();
     let scored: Vec<Scored> = rows
         .into_iter()
@@ -290,16 +367,39 @@ pub fn build_dictionary(
             if safe_defs.is_empty() {
                 return None;
             }
+            // Clue candidates: cleaned glosses that do not reveal the answer
+            // (see `reveal`). A word whose every definition leaks (or is
+            // blocked) is excluded from the dictionary entirely — it can never
+            // be given a safe clue, so the solver must not place it.
+            let mut clues: Vec<String> = Vec::new();
+            for d in &safe_defs {
+                let clue = clean_clue(&d.gloss);
+                // An odd quote count is a gloss the seed split mid-example.
+                if clue.is_empty()
+                    || clue.matches('"').count() % 2 == 1
+                    || reveal::clue_reveals_answer(&r.word, &clue)
+                {
+                    continue;
+                }
+                if !clues.contains(&clue) {
+                    clues.push(clue);
+                }
+            }
+            let is_theme = themed.contains(r.word.as_str());
+            if clues.is_empty() && !is_theme {
+                return None;
+            }
             let frequency = frequency.get(&r.word).copied().unwrap_or(0.0);
             let quality = score_word_quality(&r.word, &safe_defs, frequency);
             Some(Scored {
                 word: r.word,
                 defs: safe_defs,
+                clues,
                 frequency,
                 quality,
             })
         })
-        .filter(|s| s.quality >= 3)
+        .filter(|s| s.quality >= 3 || themed.contains(s.word.as_str()))
         .collect();
 
     if scored.is_empty() {
@@ -320,7 +420,10 @@ pub fn build_dictionary(
         })
         .collect();
     let raw_scores = embed::score_candidates(topic, candidates, emit)?;
-    let topic_scores = normalize_relevance(raw_scores);
+    let mut topic_scores = normalize_relevance(raw_scores);
+    for s in scored.iter().filter(|s| themed.contains(s.word.as_str())) {
+        topic_scores.insert(s.word.clone(), 1.0);
+    }
 
     // The theme vocabulary: the most relevant words, and only clearly relevant
     // ones (a narrow topic has fewer than THEME_WORDS good matches).
@@ -331,6 +434,12 @@ pub fn build_dictionary(
         .take(THEME_WORDS)
         .filter(|(_, s)| *s >= 0.5)
         .map(|(w, _)| (*w).clone())
+        .chain(
+            scored
+                .iter()
+                .filter(|s| themed.contains(s.word.as_str()))
+                .map(|s| s.word.clone()),
+        )
         .collect();
 
     let quality_scores: HashMap<String, i32> =
@@ -341,12 +450,11 @@ pub fn build_dictionary(
         .collect();
     let clue_by_word: HashMap<String, String> = scored
         .iter()
-        .filter_map(|s| {
-            s.defs
-                .iter()
-                .find(|d| !safety::blocked_gloss(&d.gloss))
-                .map(|d| (s.word.clone(), clean_clue(&d.gloss)))
-        })
+        .map(|s| (s.word.clone(), s.clues.first().cloned().unwrap_or_default()))
+        .collect();
+    let clue_candidates: HashMap<String, Vec<String>> = scored
+        .iter()
+        .map(|s| (s.word.clone(), s.clues.clone()))
         .collect();
     let dictionary_set: HashSet<String> = scored.iter().map(|s| s.word.clone()).collect();
 
@@ -391,6 +499,7 @@ pub fn build_dictionary(
         quality_scores,
         frequency_scores,
         clue_by_word,
+        clue_candidates,
         by_letter,
         by_length,
     })

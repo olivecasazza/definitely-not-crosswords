@@ -873,7 +873,7 @@ pub fn GameNew(id: String) -> Element {
 
     rsx! {
         style { {NEW_CSS} }
-        {crate::workspace::render_workspace(&ws, body, &[])}
+        {crate::workspace::render_workspace(&ws, body)}
     }
 }
 

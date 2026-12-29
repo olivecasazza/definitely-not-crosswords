@@ -1135,7 +1135,7 @@ pub fn Stats() -> Element {
 
     rsx! {
         style { {STATS_CSS} }
-        {crate::workspace::render_workspace(&ws, body, &[])}
+        {crate::workspace::render_workspace(&ws, body)}
     }
 }
 

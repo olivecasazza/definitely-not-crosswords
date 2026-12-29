@@ -1905,7 +1905,7 @@ pub fn GamePlay(id: String) -> Element {
 
     rsx! {
         style { {GAME_CSS} }
-        {crate::workspace::render_workspace(&ws, body, &[])}
+        {crate::workspace::render_workspace(&ws, body)}
     }
 }
 

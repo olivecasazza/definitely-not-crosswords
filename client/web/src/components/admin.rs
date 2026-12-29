@@ -1,53 +1,9 @@
-//! Shared admin building blocks (GH-61): KPI tiles, status/metadata chips
-//! rendered from panel-kit's shared `BadgeSpec`, table scaffolding, and the
-//! mobile read-only banner. Extracted from the four former admin pages so the
-//! merged `/admin` view stays DRY.
+//! Shared admin building blocks: status and tag chips, and the mobile banner.
 
 use dioxus::prelude::*;
 use panel_kit::badge::{Badge, BadgeClickKind, BadgeKind, BadgeSpec};
 
-/// Per-source KPI tile state: `None` = loading, `Err` = fetch/parse failure.
-/// `Ok` carries (value, optional sub-line).
-pub type TileState = Option<Result<(String, Option<String>), String>>;
-
-/// Square stat tile that renders "—" while its source loads and "!" (with the
-/// error in a title tooltip) when it fails — each tile degrades independently.
-pub fn kpi_tile(label: &'static str, state: &TileState) -> Element {
-    match state {
-        None => rsx! {
-            div { class: "app-card stat-tile",
-                span { class: "stat-tile-label", {label} }
-                span { class: "stat-tile-value muted", "—" }
-            }
-        },
-        Some(Err(e)) => rsx! {
-            div { class: "app-card stat-tile", title: "{e}",
-                span { class: "stat-tile-label", {label} }
-                span { class: "stat-tile-value error", "!" }
-            }
-        },
-        Some(Ok((value, sub))) => rsx! {
-            div { class: "app-card stat-tile",
-                span { class: "stat-tile-label", {label} }
-                span { class: "stat-tile-value", {value.clone()} }
-                if let Some(s) = sub {
-                    span { class: "stat-tile-sub muted", {s.clone()} }
-                }
-            }
-        },
-    }
-}
-
-/// Accent token for a generator-job status value.
-pub fn job_status_accent(status: &str) -> &'static str {
-    match status {
-        "SUCCEEDED" => "var(--color-success)",
-        "FAILED" => "var(--color-error)",
-        _ => "var(--color-warning)",
-    }
-}
-
-/// Status chip (job status, discount active/inactive, verified/pending)
+/// Status chip (job status, verified/pending)
 /// rendered through panel-kit's shared badge model and web painter.
 pub fn status_badge(value: String, accent: &'static str) -> Element {
     let mut spec = BadgeSpec::new("status", value, BadgeKind::Status);

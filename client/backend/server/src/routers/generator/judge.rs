@@ -3,12 +3,12 @@
 //!
 //! A writer proposes and a strict judge disposes: nothing ships unless the
 //! judge accepted it. A weak clue is rewritten; a too-basic answer is dropped
-//! from the grid. A failing or garbled gateway is retried and then fails the
-//! job (fail closed).
+//! from the grid. A failing gateway is retried and then fails the job; an entry
+//! the model gives no usable verdict on is not accepted (fail closed).
 //!
 //! Config: `JUDGE_BASE_URL`, `JUDGE_MODEL`, `JUDGE_API_KEY`; optional
 //! `JUDGE_WRITER_MODEL` (default: the judge model), `JUDGE_BATCH_SIZE`,
-//! `JUDGE_TIMEOUT_SECS`. All three required vars unset => disabled (local dev
+//! `JUDGE_PASSES`, `JUDGE_TIMEOUT_SECS`. All three required vars unset => disabled (local dev
 //! and CI ship unjudged WordNet glosses); partially set => the job fails.
 
 use serde_json::{json, Value};
@@ -24,16 +24,25 @@ pub const DEFAULT_TIMEOUT_SECS: u64 = 300;
 /// Default batch size: small on purpose — output tokens dominate latency on
 /// the slow backend, and verdicts are terse (index + accept only).
 pub const DEFAULT_BATCH_SIZE: usize = 8;
+/// How often an entry must be accepted, each time by a fresh request. The judge
+/// is noisy: on 54 hand-labelled clues one look caught 81% of the bad ones and
+/// two caught 89%, while keeping 88% of the good ones.
+const DEFAULT_PASSES: usize = 2;
 /// Total attempts per batch (two small retries), then the job fails.
 const ATTEMPTS: usize = 3;
 const RETRY_BACKOFF_MS: u64 = 500;
+/// A reply runs to about 4,000 tokens, thinking included. Now and then the model
+/// thinks without end (22,000 seen); cut that off and retry instead of waiting
+/// for the timeout.
+const MAX_REPLY_TOKENS: u32 = 8_000;
 /// How many theme answers to ask the writer for.
 const THEME_ANSWERS: usize = 24;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Verdict {
     Accept,
-    BadClue,
+    /// Why, for the writer's next try.
+    BadClue(String),
     BadAnswer,
 }
 
@@ -42,6 +51,7 @@ pub struct Wanted {
     pub index: usize,
     pub answer: String,
     pub hint: String,
+    /// Earlier clues, each with the editor's reason when there is one.
     pub rejected: Vec<String>,
 }
 
@@ -51,6 +61,7 @@ pub struct JudgeConfig {
     pub writer_model: String,
     pub api_key: String,
     pub batch_size: usize,
+    pub passes: usize,
     pub timeout_secs: u64,
 }
 
@@ -99,6 +110,7 @@ pub fn setup_from_env() -> JudgeSetup {
         },
     };
     let batch_size = knob("JUDGE_BATCH_SIZE", DEFAULT_BATCH_SIZE);
+    let passes = knob("JUDGE_PASSES", DEFAULT_PASSES);
     let timeout_secs = timeout_knob("JUDGE_TIMEOUT_SECS", DEFAULT_TIMEOUT_SECS);
     match (base, model, key) {
         (Some(base_url), Some(model), Some(api_key)) => JudgeSetup::Enabled(JudgeConfig {
@@ -107,6 +119,7 @@ pub fn setup_from_env() -> JudgeSetup {
             model,
             api_key,
             batch_size,
+            passes,
             timeout_secs,
         }),
         (None, None, None) => {
@@ -146,8 +159,9 @@ impl JudgeConfig {
             .map_err(|e| format!("judge HTTP client: {e}"))
     }
 
-    /// One chat request whose reply is read by `parse`. Transport, HTTP and
-    /// parse failures are retried, then surfaced.
+    /// One chat request whose reply is read by `parse`. Failures are retried.
+    /// A gateway that keeps failing is an error; a model that answers but never
+    /// usably (garbled, or cut off while thinking) gives `None`.
     async fn ask<T>(
         &self,
         client: &reqwest::Client,
@@ -156,32 +170,38 @@ impl JudgeConfig {
         system: &str,
         user: String,
         parse: impl Fn(&str) -> Result<T, String>,
-    ) -> Result<T, String> {
+    ) -> Result<Option<T>, String> {
         let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
-        let body = json!({
-            "model": model,
-            "temperature": temperature,
-            "messages": [
-                { "role": "system", "content": system },
-                { "role": "user", "content": user },
-            ],
-        });
-        let mut last_err = String::new();
+        let mut last_err = None;
         for attempt in 0..ATTEMPTS {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(RETRY_BACKOFF_MS * attempt as u64)).await;
             }
+            let body = json!({
+                "model": model,
+                // Hotter on each retry, so a runaway reply is not simply repeated.
+                "temperature": temperature + 0.3 * attempt as f64,
+                "max_tokens": MAX_REPLY_TOKENS,
+                "messages": [
+                    { "role": "system", "content": system },
+                    { "role": "user", "content": user },
+                ],
+            });
             match send_once(client, &url, &self.api_key, &body).await {
                 Ok(content) => match parse(&content) {
-                    Ok(value) => return Ok(value),
-                    Err(e) => last_err = e,
+                    Ok(value) => return Ok(Some(value)),
+                    Err(e) => {
+                        tracing::warn!("unusable clue model reply: {e}");
+                        last_err = None;
+                    }
                 },
-                Err(e) => last_err = e,
+                Err(e) => last_err = Some(e),
             }
         }
-        Err(format!(
-            "clue model failed after {ATTEMPTS} attempts: {last_err}"
-        ))
+        match last_err {
+            None => Ok(None),
+            Some(e) => Err(format!("clue model failed after {ATTEMPTS} attempts: {e}")),
+        }
     }
 
     /// Theme answers for `topic`, each with a short sense hint.
@@ -198,7 +218,8 @@ impl JudgeConfig {
         self.ask(client, &self.writer_model, 0.7, WRITER_PROMPT, user, |c| {
             parse_theme_answers(c, min_len, max_len)
         })
-        .await
+        .await?
+        .ok_or_else(|| "no usable reply".to_string())
     }
 
     /// A title for the finished puzzle.
@@ -220,10 +241,12 @@ impl JudgeConfig {
             user,
             parse_title,
         )
-        .await
+        .await?
+        .ok_or_else(|| "no usable reply".to_string())
     }
 
-    /// Write a clue for each of `wanted`; returns them by `Wanted::index`.
+    /// Write a clue for each of `wanted`; returns them by `Wanted::index`. Entries
+    /// the writer gave nothing usable for are missing.
     pub async fn write_clues(
         &self,
         client: &reqwest::Client,
@@ -262,10 +285,12 @@ impl JudgeConfig {
             parse_clues,
         )
         .await
+        .map(Option::unwrap_or_default)
     }
 
     /// Judge the `review` entries (indices into `puzzle`, all `(answer, clue)`
     /// pairs of the puzzle, so repeats are visible); one verdict per entry.
+    /// Accepted entries are looked at again until they have passed `passes` times.
     pub async fn judge_batch(
         &self,
         client: &reqwest::Client,
@@ -273,22 +298,37 @@ impl JudgeConfig {
         review: &[usize],
     ) -> Result<Vec<Verdict>, String> {
         let count = puzzle.len();
-        self.ask(
-            client,
-            &self.model,
-            0.0,
-            JUDGE_PROMPT,
-            user_prompt(puzzle, review),
-            |c| parse_verdicts(c, count),
-        )
-        .await
-        .map(|all| review.iter().map(|&i| all[i]).collect())
+        let mut verdicts = vec![Verdict::Accept; review.len()];
+        for _ in 0..self.passes {
+            let open: Vec<usize> = (0..review.len())
+                .filter(|&k| verdicts[k] == Verdict::Accept)
+                .collect();
+            if open.is_empty() {
+                break;
+            }
+            let indices: Vec<usize> = open.iter().map(|&k| review[k]).collect();
+            let mut all = self
+                .ask(
+                    client,
+                    &self.model,
+                    0.0,
+                    JUDGE_PROMPT,
+                    user_prompt(puzzle, &indices),
+                    |c| parse_verdicts(c, count),
+                )
+                .await?
+                .unwrap_or_else(|| vec![Verdict::BadClue(String::new()); count]);
+            for (k, i) in open.into_iter().zip(indices) {
+                verdicts[k] = std::mem::replace(&mut all[i], Verdict::Accept);
+            }
+        }
+        Ok(verdicts)
     }
 }
 
-const WRITER_PROMPT: &str = "You write clues for a major newspaper crossword. A good clue is short (usually 2 to 9 words), precise, and makes the solver think: wordplay, a fresh angle, a specific fact, a familiar phrase with a blank. Never a dictionary definition, never the obvious first association, never the answer or any form of it. Every clue must be factually correct and fit the answer's part of speech.";
+const WRITER_PROMPT: &str = "You write clues for a major newspaper crossword. A good clue is short (usually 2 to 9 words), precise, and makes the solver think: wordplay, a fresh angle, a specific fact, a familiar phrase with a blank. Never a dictionary definition, never the obvious first association, never the answer or any form of it. Every clue must be factually correct: use only facts you are sure of. It must be able to replace the answer in a sentence, so part of speech, tense and number match exactly, and it must use a sense the answer really has.";
 
-const JUDGE_PROMPT: &str = "You are the strict editor of a major newspaper crossword. Accept an entry only if you would print it. Reject the ANSWER (\"answer\") if it is too basic or childish for a newspaper puzzle, not a real word or name, or obscure junk. Otherwise reject the CLUE (\"clue\") if it reads like a dictionary or textbook definition, is simplistic or obvious, is inaccurate, gives the answer away, or repeats or nearly repeats another clue in the puzzle (reject the one under review; if both are under review keep the lower number). When in doubt, reject.";
+const JUDGE_PROMPT: &str = "You are the strict editor of a major newspaper crossword. Accept an entry only if you would print it. Reject the ANSWER (\"answer\") if it is too basic or childish for a newspaper puzzle, not a real word or name, or obscure junk. Otherwise reject the CLUE (\"clue\") if it reads like a dictionary or textbook definition, is simplistic or obvious, is inaccurate, gives the answer away, or repeats or nearly repeats another clue in the puzzle (reject the one under review; if both are under review keep the lower number). Check every entry for these faults: the answer could not replace the clue in a sentence (part of speech, tense and number must match, so \"what it does\" cannot clue a participle and a plural cannot clue a singular); a stated fact is wrong or invented; the clue uses a sense the answer does not have; a solver shown the answer would not see the link. Common idioms, pop culture and true trivia make good clues. When in doubt, reject.";
 
 fn user_prompt(puzzle: &[(String, String)], review: &[usize]) -> String {
     let mut s = String::from("The whole puzzle (index, ANSWER: clue):\n");
@@ -297,7 +337,7 @@ fn user_prompt(puzzle: &[(String, String)], review: &[usize]) -> String {
     }
     let wanted: Vec<String> = review.iter().map(usize::to_string).collect();
     s.push_str(&format!(
-        "\nReview only these indices: {}. Reply with ONLY JSON, one entry per reviewed index:\n{{\"verdicts\": [{{\"index\": <number>, \"verdict\": \"accept\" | \"clue\" | \"answer\"}}]}}",
+        "\nReview only these indices: {}. Reply with ONLY JSON, one entry per reviewed index:\n{{\"verdicts\": [{{\"index\": <number>, \"reason\": \"the worst fault in at most 12 words, empty if none\", \"verdict\": \"accept\" | \"clue\" | \"answer\"}}]}}",
         wanted.join(", ")
     ));
     s
@@ -365,7 +405,7 @@ fn parse_title(content: &str) -> Result<String, String> {
 
 /// One verdict per puzzle entry. Anything not explicitly accepted is rejected.
 fn parse_verdicts(content: &str, count: usize) -> Result<Vec<Verdict>, String> {
-    let mut out = vec![Verdict::BadClue; count];
+    let mut out = vec![Verdict::BadClue(String::new()); count];
     for entry in array(content, "verdicts")? {
         let Some(slot) = entry["index"]
             .as_u64()
@@ -376,7 +416,7 @@ fn parse_verdicts(content: &str, count: usize) -> Result<Vec<Verdict>, String> {
         *slot = match entry["verdict"].as_str() {
             Some("accept") => Verdict::Accept,
             Some("answer") => Verdict::BadAnswer,
-            _ => Verdict::BadClue,
+            _ => Verdict::BadClue(snippet(entry["reason"].as_str().unwrap_or("").trim())),
         };
     }
     Ok(out)
@@ -426,12 +466,20 @@ mod tests {
     #[test]
     fn verdicts_fail_closed() {
         let v = parse_verdicts(
-            "```json\n{\"verdicts\": [{\"index\": 0, \"verdict\": \"accept\"}, {\"index\": 1, \"verdict\": \"answer\"}, {\"index\": 2, \"verdict\": \"maybe\"}, {\"index\": 9, \"verdict\": \"accept\"}]}\n```",
+            "```json\n{\"verdicts\": [{\"index\": 0, \"verdict\": \"accept\"}, {\"index\": 1, \"verdict\": \"answer\"}, {\"index\": 2, \"reason\": \"wrong tense\", \"verdict\": \"maybe\"}, {\"index\": 9, \"verdict\": \"accept\"}]}\n```",
             4,
         )
         .unwrap();
         use Verdict::*;
-        assert_eq!(v, vec![Accept, BadAnswer, BadClue, BadClue]);
+        assert_eq!(
+            v,
+            vec![
+                Accept,
+                BadAnswer,
+                BadClue("wrong tense".into()),
+                BadClue(String::new())
+            ]
+        );
         assert!(parse_verdicts("all fine", 2).is_err());
     }
 

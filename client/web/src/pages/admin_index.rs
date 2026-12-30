@@ -35,11 +35,11 @@ fn default_layout() -> Vec<PanelWin<AdminPanel>> {
     let mut b = LayoutBuilder::new();
     vec![
         b.at(AdminPanel::Puzzles, 16.0, 16.0, 1888.0, 560.0)
-            .with_tile(4, 1),
+            .with_tile(8, 1),
         b.at(AdminPanel::Users, 16.0, 592.0, 936.0, 320.0)
-            .with_tile(2, 1),
+            .with_tile(4, 1),
         b.at(AdminPanel::Discounts, 968.0, 592.0, 936.0, 320.0)
-            .with_tile(2, 1),
+            .with_tile(4, 1),
     ]
 }
 
@@ -127,8 +127,6 @@ const ADMIN_CSS: &str = r#"
 /* Fields align from the top, so a hint under one never shifts its neighbours. */
 .admin-form { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); align-content: start; align-items: start; }
 .admin-form-wide { grid-column: 1 / -1; }
-.pk-btn.danger { color: var(--color-error); border-color: var(--color-error); }
-.pk-btn.danger:hover { color: var(--color-error); border-color: var(--color-error); background: color-mix(in srgb, var(--color-error) 12%, transparent); }
 .admin-view { display: flex; flex-direction: column; gap: .75rem; flex: 1 0 auto; }
 .admin-view[hidden] { display: none; }
 .admin-drafts-preview > * { flex-shrink: 0; }

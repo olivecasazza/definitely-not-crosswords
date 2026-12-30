@@ -6,7 +6,9 @@ use crate::components::ui;
 use crossword_core::fmt::{plural, rel_time};
 use dioxus::prelude::*;
 use panel_kit::badge::BadgeTone;
+use panel_kit::widgets::SelectableCard;
 use panel_kit::{LayoutBuilder, PanelKind, PanelWin};
+use panel_kit_core::widgets::selection::SelectionCard;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -29,7 +31,7 @@ pub fn Home() -> Element {
     // component with its own hooks + workspace key).
     let session = state.session.read().clone();
     match session {
-        None => status("muted", "Loading…", true),
+        None => status("muted", "Checking your sign-in…", true),
         Some(None) => rsx! {
             GuestHome {}
         },
@@ -64,7 +66,7 @@ impl PanelKind for GuestPanel {
 /// them to 55% of a tall screen only parks dead space under the last line.
 fn guest_layout() -> Vec<PanelWin<GuestPanel>> {
     if crate::workspace::is_compact_now() {
-        return crate::workspace::compact_defaults(GuestPanel::Welcome, &[GuestPanel::Start]);
+        return crate::workspace::stacked_defaults(&[GuestPanel::Welcome, GuestPanel::Start]);
     }
     let (vw, vh) = viewport();
     const GAP: f64 = 20.0;
@@ -77,22 +79,23 @@ fn guest_layout() -> Vec<PanelWin<GuestPanel>> {
     let y0 = ((vh - welcome_h) / 2.0).max(16.0);
     let mut b = LayoutBuilder::new();
     vec![
-        b.at(GuestPanel::Welcome, x0, y0, welcome_w, welcome_h),
+        b.at(GuestPanel::Welcome, x0, y0, welcome_w, welcome_h)
+            .with_tile(4, 1),
         b.at(
             GuestPanel::Start,
             x0 + welcome_w + GAP,
             y0,
             start_w,
             start_h,
-        ),
+        )
+        .with_tile(4, 1),
     ]
 }
 
 #[component]
 fn GuestHome() -> Element {
-    // "_v2": panel heights went content-sized — a persisted layout would keep
-    // the old viewport-fraction geometry forever.
-    let ws = crate::workspace::use_panel_workspace("home_layout_guest_v2", guest_layout);
+    // "_v3": the default tile spans changed; a saved layout would keep the old ones.
+    let ws = crate::workspace::use_panel_workspace("home_layout_guest_v4", guest_layout);
     crate::store::sync_panel_mode(ws.snapshot);
     // Pro pricing is announced here before signup, so it has to say whether
     // Pro can be bought yet — the $10/yr figure is public on production and
@@ -154,9 +157,9 @@ fn GuestHome() -> Element {
                     // co-op loop is one click from the front door instead of
                     // sitting behind an account wall. Sign-in stays available
                     // but stops being the only door.
-                    Link { to: Route::Games {}, class: "pk-btn primary home-cta", "See today's puzzle" }
-                    Link { to: Route::Signup {}, class: "pk-btn home-cta", "Create account" }
-                    Link { to: Route::Login {}, class: "pk-btn home-cta", "Sign in" }
+                    Link { to: Route::Games {}, class: "pk-btn primary", "See today's puzzle" }
+                    Link { to: Route::Signup {}, class: "pk-btn", "Create account" }
+                    Link { to: Route::Login {}, class: "pk-btn", "Sign in" }
                     p { class: "home-start-foot", "Free to play. No card required." }
                 }
             },
@@ -273,6 +276,29 @@ fn daily_cta(d: &DailyGame) -> (Option<&'static str>, BadgeTone, &'static str, R
     }
 }
 
+/// One Play Now entry as a panel-kit card. The full title stays in the tooltip
+/// because the card clamps long ones.
+fn play_card(id: &str, name: &str, section: &str, cta: &str, meta: String) -> SelectionCard {
+    SelectionCard {
+        source_id: id.to_string(),
+        kind: "game".to_string(),
+        class: "pk-select-card".to_string(),
+        name: name.to_string(),
+        subtitle: String::new(),
+        chips: vec![
+            (String::new(), section.to_string()),
+            (String::new(), cta.to_string()),
+        ],
+        description: meta,
+        disabled_reason: String::new(),
+        is_default: false,
+        is_viewing: false,
+        is_ghost: false,
+        disabled: false,
+        title: name.to_string(),
+    }
+}
+
 /// Career aggregates from `stats.getUserStats` — the four Pulse tiles. The
 /// server also returns profile / totals / recentGames; serde ignores the rest.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -322,7 +348,7 @@ fn viewport() -> (f64, f64) {
 /// then takes the height of the side column so the two columns line up.
 fn dash_layout() -> Vec<PanelWin<Panel>> {
     if crate::workspace::is_compact_now() {
-        return crate::workspace::compact_defaults(Panel::PlayNow, &[Panel::Pulse, Panel::Learn]);
+        return crate::workspace::stacked_defaults(&[Panel::PlayNow, Panel::Pulse, Panel::Learn]);
     }
     let (vw, vh) = viewport();
     const GAP: f64 = 16.0;
@@ -335,15 +361,17 @@ fn dash_layout() -> Vec<PanelWin<Panel>> {
     let y0 = ((vh - play_h) / 2.0).max(16.0);
     let mut b = LayoutBuilder::new();
     vec![
-        b.at(Panel::PlayNow, x0, y0, play_w, play_h),
-        b.at(Panel::Pulse, x0 + play_w + GAP, y0, side_w, pulse_h),
+        b.at(Panel::PlayNow, x0, y0, play_w, play_h).with_tile(4, 2),
+        b.at(Panel::Pulse, x0 + play_w + GAP, y0, side_w, pulse_h)
+            .with_tile(4, 1),
         b.at(
             Panel::Learn,
             x0 + play_w + GAP,
             y0 + pulse_h + GAP,
             side_w,
             learn_h,
-        ),
+        )
+        .with_tile(4, 1),
     ]
 }
 
@@ -422,7 +450,7 @@ fn Dashboard() -> Element {
     // "_v3": the panel set changed shape again (Brand → Learn) and every
     // height went content-sized — a persisted layout would keep the old
     // viewport-fraction geometry forever.
-    let ws = crate::workspace::use_panel_workspace("home_layout_v3", dash_layout);
+    let ws = crate::workspace::use_panel_workspace("home_layout_v5", dash_layout);
     crate::store::sync_panel_mode(ws.snapshot);
 
     let body = move |kind: Panel, _max: bool| -> Element {
@@ -432,7 +460,7 @@ fn Dashboard() -> Element {
                 let Some(items) = &items_v else {
                     return match &*games_res.read_unchecked() {
                         Some(Some(Err(e))) => error_status(e, move |_| games_res.restart()),
-                        _ => status("muted", "Loading…", true),
+                        _ => status("muted", "Loading your games…", true),
                     };
                 };
 
@@ -455,22 +483,22 @@ fn Dashboard() -> Element {
                 // when game.getDaily has answered; None keeps the section
                 // exactly as it was.
                 let daily_v = daily();
+                // Today's puzzle already in progress is the daily card only.
+                if let Some(ag) = daily_v.as_ref().and_then(|d| d.active_game_id.as_ref()) {
+                    actives.retain(|g| &g.id != ag);
+                }
                 let daily_card = daily_v.as_ref().map(|d| {
                     let (badge, badge_tone, cta, dest) = daily_cta(d);
-                    let clue_meta = (d.clues > 0).then(|| plural(d.clues, "clue"));
+                    let meta = (d.clues > 0).then(|| plural(d.clues, "clue"));
                     rsx! {
-                        div { class: "home-head",
-                            span { class: "home-eyebrow", "TODAY'S PUZZLE" }
+                        SelectableCard {
+                            card: play_card(&d.game_id, &d.title, "Today", cta, meta.unwrap_or_default()),
+                            on_select: move |_| {
+                                nav.push(dest.clone());
+                            },
                             if let Some(b) = badge {
-                                {ui::tag(b, badge_tone)}
+                                div { {ui::tag(b, badge_tone)} }
                             }
-                        }
-                        Link { to: dest, class: "home-daily-card",
-                            span { class: "home-resume-title", "{d.title}" }
-                            if let Some(m) = clue_meta {
-                                span { class: "home-resume-meta", "{m}" }
-                            }
-                            span { class: "home-resume-cta", "{cta}" }
                         }
                     }
                 });
@@ -508,11 +536,8 @@ fn Dashboard() -> Element {
 
                 rsx! {
                     div { class: "home-play",
-                        if !actives.is_empty() {
-                            div { class: "home-head",
-                                span { class: "home-eyebrow", "JUMP BACK IN" }
-                            }
-                            div { class: "home-resume-cards",
+                        if !actives.is_empty() || daily_card.is_some() {
+                            div { class: "home-cards",
                                 for g in actives {
                                     {
                                         let meta = [
@@ -523,24 +548,22 @@ fn Dashboard() -> Element {
                                         .flatten()
                                         .collect::<Vec<_>>()
                                         .join(" · ");
+                                        let id = g.id.clone();
                                         rsx! {
-                                            Link {
+                                            SelectableCard {
                                                 key: "{g.id}",
-                                                to: Route::GamePlay { id: g.id.clone() },
-                                                class: "home-resume-card",
-                                                span { class: "home-resume-title", "{g.game.title}" }
-                                                if !meta.is_empty() {
-                                                    span { class: "home-resume-meta", "{meta}" }
-                                                }
-                                                span { class: "home-resume-cta", "Resume →" }
+                                                card: play_card(&g.id, &g.game.title, "Jump back in", "Resume →", meta),
+                                                on_select: move |_| {
+                                                    nav.push(Route::GamePlay { id: id.clone() });
+                                                },
                                             }
                                         }
                                     }
                                 }
+                                if let Some(card) = daily_card {
+                                    {card}
+                                }
                             }
-                        }
-                        if let Some(card) = daily_card {
-                            {card}
                         }
                         div { class: "home-head",
                             span { class: "home-eyebrow", "START SOMETHING FRESH" }
@@ -686,15 +709,15 @@ fn user_name(state: &crate::store::AppState) -> String {
 /// Signed-out panels. Square corners throughout (house style).
 const HOME_CSS: &str = "
 .home-welcome { height: 100%; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; text-align: center; gap: 1rem; padding: 1.75rem 1.5rem; }
+  justify-content: center; text-align: center; gap: var(--space-md); padding: var(--space-md) var(--space-md); }
 .home-title { font-family: var(--mono, monospace); font-size: 1.4rem; font-weight: 800; margin: 0;
   letter-spacing: -.01em; color: var(--text-primary, var(--fg)); }
 .home-tagline { color: var(--text-secondary, var(--dim)); max-width: 28rem; margin: 0;
   line-height: 1.6; font-size: var(--fs-sm); }
-.home-features { display: flex; flex-direction: column; gap: .65rem; margin-top: .75rem;
+.home-features { display: flex; flex-direction: column; gap: var(--space-sm); margin-top: var(--space-sm);
   width: 100%; max-width: 26rem; }
-.home-feature { display: flex; align-items: flex-start; gap: .65rem; text-align: left;
-  padding: .55rem .7rem; border: 1px solid var(--border-app, var(--line2));
+.home-feature { display: flex; align-items: flex-start; gap: var(--space-sm); text-align: left;
+  padding: var(--space-sm) var(--space-sm); border: 1px solid var(--border-app, var(--line2));
   background: var(--bg-card, transparent); }
 .home-feature-icon { font-size: var(--fs-sm); color: var(--pastel-yellow); line-height: 1.4;
   flex-shrink: 0; min-width: 1.2rem; text-align: center; }
@@ -704,27 +727,25 @@ const HOME_CSS: &str = "
   line-height: 1.45; }
 
 .home-start { height: 100%; display: flex; flex-direction: column; justify-content: center;
-  gap: .6rem; padding: 1.75rem 1.5rem; }
-.home-start-eyebrow { margin: 0 0 .35rem; font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase;
-  letter-spacing: .08em; color: var(--text-secondary, var(--dim)); }
-.home-cta { padding: .65rem 1.1rem; font-weight: 600; text-align: center; font-size: var(--fs-md); }
-.home-start-foot { margin: .5rem 0 0; font-size: var(--fs-xs); color: var(--text-secondary, var(--dim));
+  gap: var(--space-sm); padding: var(--space-md) var(--space-md); }
+.home-start-eyebrow { margin: 0 0 var(--space-xs); font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase;
+  letter-spacing: .08em; color: var(--text-secondary, var(--dim)); text-align: center; }
+.home-start-foot { margin: var(--space-sm) 0 0; font-size: var(--fs-xs); color: var(--text-secondary, var(--dim));
   text-align: center; }
 
 @media (max-width: 760px) {
-  .home-welcome { padding: 1.25rem 1rem; gap: .75rem; }
+  .home-welcome { padding: var(--space-md) var(--space-md); gap: var(--space-sm); }
   .home-title { font-size: 1.2rem; }
   .home-tagline { font-size: var(--fs-xs); }
-  .home-features { gap: .5rem; margin-top: .5rem; }
-  .home-feature { padding: .45rem .55rem; }
-  .home-start { padding: 1.25rem 1rem; gap: .55rem; }
-  .home-cta { padding: .75rem 1rem; font-size: var(--fs-md); }
+  .home-features { gap: var(--space-sm); margin-top: var(--space-sm); }
+  .home-feature { padding: var(--space-xs) var(--space-sm); }
+  .home-start { padding: var(--space-md) var(--space-md); gap: var(--space-sm); }
 }
 ";
 
 /// Signed-in dashboard panels. Square corners throughout (house style).
 const HOME_DASH_CSS: &str = "
-.home-head { display: flex; align-items: center; gap: .5rem; padding: .75rem 1rem .5rem; }
+.home-head { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md) var(--space-sm); }
 .home-eyebrow { font-family: var(--mono, monospace); font-size: var(--fs-2xs); font-weight: 700;
   letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
 .home-link { font-family: var(--mono, monospace); font-size: var(--fs-2xs); font-weight: 700;
@@ -732,49 +753,32 @@ const HOME_DASH_CSS: &str = "
 .home-link:hover { color: var(--text-primary); }
 
 .home-play { height: 100%; display: flex; flex-direction: column; overflow-y: auto; }
-.home-resume-cards { display: flex; flex-direction: column; }
-.home-resume-card { display: flex; flex-direction: column; gap: .4rem; padding: .875rem 1rem;
-  text-decoration: none; border-bottom: 1px solid var(--border-app);
-  border-left: 2px solid var(--pastel-green); transition: background-color .12s ease; }
-.home-resume-card:hover, .home-resume-card:focus-visible { outline: none;
-  background: var(--bg-cell-letter); }
-.home-resume-title { font-weight: 700; font-size: var(--fs-md); color: var(--text-primary);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-resume-meta { font-family: var(--mono, monospace); font-size: var(--fs-2xs);
-  color: var(--text-secondary); }
-.home-resume-cta { align-self: flex-start; margin-top: .25rem; padding: .5rem 1rem;
-  border: 1px solid var(--pastel-green); color: var(--pastel-green);
-  font-family: var(--mono, monospace); font-size: var(--fs-xs); font-weight: 700;
-  text-transform: uppercase; }
-.home-resume-card:hover .home-resume-cta, .home-resume-card:focus-visible .home-resume-cta {
-  background: var(--pastel-green); color: var(--contrast-ink); }
-
-.home-daily-card { display: flex; flex-direction: column; gap: .4rem; padding: .875rem 1rem;
-  text-decoration: none; border-bottom: 1px solid var(--border-app);
-  border-left: 2px solid var(--pastel-yellow); transition: background-color .12s ease; }
-.home-daily-card:hover, .home-daily-card:focus-visible { outline: none;
-  background: var(--bg-cell-letter); }
-.home-daily-card:hover .home-resume-cta, .home-daily-card:focus-visible .home-resume-cta {
-  background: var(--pastel-green); color: var(--contrast-ink); }
-.home-play-foot { display: inline-block; margin: auto 1rem 1rem; padding-top: .75rem;
+/* Cards share each row's width; the section scrolls rather than pushing the
+   fresh list off the panel. */
+.home-cards { flex: 0 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-sm); padding: var(--space-sm) var(--space-md); max-height: 16rem; overflow-y: auto; }
+.home-cards .pk-select-card-head { flex-direction: column; align-items: flex-start; }
+.home-cards h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere; }
+.home-play-foot { display: inline-block; margin: auto var(--space-md) var(--space-md); padding-top: var(--space-sm);
   align-self: flex-start; }
 
 .home-pulse { height: 100%; display: flex; flex-direction: column; }
 .home-pulse-ic { margin-left: auto; display: inline-flex; }
-.home-pulse-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem;
-  padding: .25rem 1rem .75rem; }
-.home-pulse-foot { margin: 0 1rem 1rem; align-self: flex-start; }
+.home-pulse-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-md) var(--space-sm); }
+.home-pulse-foot { margin: 0 var(--space-md) var(--space-md); align-self: flex-start; }
 .home-pulse-empty { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: .75rem; padding: 1rem; text-align: center; }
+  justify-content: center; gap: var(--space-sm); padding: var(--space-md); text-align: center; }
 .home-pulse-empty p { margin: 0; font-size: var(--fs-xs); color: var(--text-secondary);
   line-height: 1.5; }
 
 .home-learn { height: 100%; display: flex; flex-direction: column; overflow-y: auto; }
 .home-learn-greet { margin-left: auto; font-family: var(--mono, monospace);
   font-size: var(--fs-2xs); color: var(--text-secondary); }
-.home-steps { margin: 0; padding: 0 1rem 1rem; list-style: none; display: flex;
-  flex-direction: column; gap: .55rem; }
-.home-step { display: flex; align-items: flex-start; gap: .6rem; }
+.home-steps { margin: 0; padding: 0 var(--space-md) var(--space-md); list-style: none; display: flex;
+  flex-direction: column; gap: var(--space-sm); }
+.home-step { display: flex; align-items: flex-start; gap: var(--space-sm); }
 /* Square step marker (house style: no radius anywhere). */
 .home-step-n { flex-shrink: 0; width: 1.25rem; height: 1.25rem; display: flex;
   align-items: center; justify-content: center; border: 1px solid var(--border-app);
@@ -786,11 +790,9 @@ const HOME_DASH_CSS: &str = "
   line-height: 1.45; }
 
 @media (max-width: 760px) {
-  /* Comfortable tap targets; no hover-stick on touch. */
-  .home-resume-card, .home-daily-card { padding: 1rem; }
-  .home-resume-card:hover, .home-daily-card:hover { background: transparent; }
-  .home-resume-cta { padding: .625rem 1rem; }
-  .home-pulse-grid { gap: .5rem; }
+  .home-pulse-grid { gap: var(--space-sm); }
+  /* The page itself scrolls here; a capped inner scroller would cut cards. */
+  .home-cards { max-height: none; }
 }
 ";
 

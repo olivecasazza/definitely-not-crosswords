@@ -57,7 +57,7 @@ pub fn ConfirmModal(
                 div { class: "confirm-modal-actions",
                     Button { id: "modal-cancel",  on_press: move |_| on_cancel.call(()), "Cancel" }
                     Button {
-                        class: "pk-btn confirm-modal-danger",
+                        class: "pk-btn danger",
                         disabled: busy,
                         on_press: move |_| on_confirm.call(()),
                         "{confirm_label}"

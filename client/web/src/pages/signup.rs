@@ -277,14 +277,14 @@ pub fn Signup() -> Element {
             if *success.read() {
                 div {
                     class: "success auth-banner auth-banner-ok",
-                    style: "display: flex; flex-direction: column; gap: .5rem;",
+                    style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                     // Login isn't gated on verification, so make both
                     // halves clear: link sent, but sign-in works already.
                     p { style: "margin: 0;", "Account created! We've sent a verification link to your email — you can sign in right away." }
                     Link {
                         to: crate::Route::Login {},
                         class: "pk-btn primary",
-                        style: "text-align: center; margin-top: .25rem;",
+                        style: "text-align: center; margin-top: var(--space-xs);",
                         "Sign In"
                     }
                 }

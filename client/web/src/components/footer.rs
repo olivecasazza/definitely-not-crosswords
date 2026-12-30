@@ -67,7 +67,7 @@ const META_CSS: &str = "
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-md);
   font-size: var(--fs-xs);
   color: var(--text-secondary);
   white-space: nowrap;
@@ -77,19 +77,19 @@ const META_CSS: &str = "
 .dock-meta-nav {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-md);
   flex-shrink: 0;
 }
 /* WCAG 2.5.8 wants 24px and the strip is too short for a 44px box without
    swallowing the row beside it, so the link's own padding carries the target. */
 .dock-meta-nav a, .dock-meta-link { text-decoration: none;
-  padding: .25rem .5rem; margin: -.25rem -.5rem; }
+  padding: var(--space-xs) var(--space-sm); margin: -.25rem -.5rem; }
 .dock-meta-nav a:hover, .dock-meta-link:hover { color: var(--text-primary); }
 /* Environment segment beside the version — same mono ladder, one step down.
    Non-production hosts take the warning hue so staging reads at a glance;
    production stays muted (you are on production, obviously). */
 .site-env {
-  margin-left: .5rem;
+  margin-left: var(--space-sm);
   font-size: var(--fs-2xs);
   line-height: 1;
   font-family: var(--mono, ui-monospace, monospace);
@@ -97,7 +97,7 @@ const META_CSS: &str = "
   letter-spacing: .05em;
   white-space: nowrap;
 }
-.site-env::before { content: '·'; margin-right: .5rem; }
+.site-env::before { content: '·'; margin-right: var(--space-sm); }
 .site-env-warn { color: var(--pastel-yellow); }
 /* The version used to sit directly after the title with nothing between them:
    a bare space, an inline child one step smaller in font-size inside the
@@ -106,13 +106,13 @@ const META_CSS: &str = "
    size it one step down the token ladder (--fs-2xs) so it stays legible but
    clearly secondary. */
 .app-version {
-  margin-left: .5rem;
+  margin-left: var(--space-sm);
   font-size: var(--fs-2xs);
   line-height: 1;
   font-family: var(--mono, ui-monospace, monospace);
   white-space: nowrap;
 }
-.app-version::before { content: '·'; margin-right: .5rem; }
+.app-version::before { content: '·'; margin-right: var(--space-sm); }
 /* The quiet link idiom — used by GitHub and Admin. */
 .dock-meta-link {
   color: var(--text-secondary);

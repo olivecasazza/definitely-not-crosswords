@@ -22,18 +22,18 @@ pub const REPORT_BUG_URL: &str = "https://github.com/olivecasazza/definitely-not
 const STAGING_CSS: &str = r#"
 .staging-banner { background: color-mix(in srgb, var(--color-warning) 10%, var(--bg-app));
   color: var(--text-secondary); font-size: var(--fs-xs); line-height: 1.4;
-  padding: 0.3rem 0.9rem; display: flex; gap: 0.6rem; align-items: center;
+  padding: var(--space-xs) var(--space-sm); display: flex; gap: var(--space-sm); align-items: center;
   justify-content: center; flex-wrap: wrap; border-bottom: 1px solid var(--border-app); }
 .staging-banner b { color: var(--text-primary); }
 .staging-dismiss { position: relative; background: none; border: none; color: var(--text-secondary);
-  font-weight: 700; cursor: pointer; padding: 0 .5rem; font-size: var(--fs-xs); min-height: 44px; min-width: 44px; }
+  font-weight: 700; cursor: pointer; padding: 0 var(--space-sm); font-size: var(--fs-xs); min-height: 44px; min-width: 44px; }
 .staging-dismiss:hover { color: var(--text-primary); }
 /* Mobile: the full beta-price sentence plus a 44px dismiss wrap the banner to
    five lines (~130px) and push the play board past a phone viewport. Collapse
    to one short warning; the price detail stays on desktop and in the BETA
    popover (header.rs) once the banner is dismissed. */
 @media (max-width: 760px) {
-  .staging-banner { padding: 0.2rem 0.5rem; gap: 0.5rem; }
+  .staging-banner { padding: 0.2rem var(--space-sm); gap: var(--space-sm); }
   .staging-long, .staging-report { display: none; }
 }
 "#;

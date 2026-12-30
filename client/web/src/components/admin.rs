@@ -63,7 +63,7 @@ pub fn role_accent(role: &str) -> &'static str {
 /// Mobile read-only banner shared by the admin write surfaces.
 pub fn mobile_banner() -> Element {
     rsx! {
-        div { class: "muted", style: "font-size: var(--fs-xs);padding:0.5rem 1rem;border-bottom:1px solid var(--border-app)",
+        div { class: "muted", style: "font-size: var(--fs-xs);padding:var(--space-sm) var(--space-md);border-bottom:1px solid var(--border-app)",
             "Editing requires a desktop viewport."
         }
     }

@@ -88,6 +88,9 @@ pub fn status(class: &str, msg: &str, busy: bool) -> Element {
             aria_busy: if busy { "true" } else { "false" },
             role: "status",
             "{msg}"
+            if busy {
+                div { class: "load-bar", aria_hidden: "true" }
+            }
         }
     }
 }
@@ -97,7 +100,7 @@ pub fn error_status(msg: &str, on_retry: impl FnMut(Event<MouseData>) + 'static)
     rsx! {
         div { class: "game-status error",
             div { "{msg}" }
-            Button {  style: "margin-top: .75rem;", on_press: on_retry, "Retry" }
+            Button {  style: "margin-top: var(--space-sm);", on_press: on_retry, "Retry" }
         }
     }
 }
@@ -212,8 +215,8 @@ pub fn game_list(
 pub const GAME_LIST_CSS: &str = "
 .game-list { display: flex; flex-direction: column; }
 
-.game-row { display: flex; flex-direction: row; align-items: center; gap: .75rem;
-  padding: .875rem 1rem; border-bottom: 1px solid var(--border-app);
+.game-row { display: flex; flex-direction: row; align-items: center; gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md); border-bottom: 1px solid var(--border-app);
   border-left: 2px solid transparent; transition: background-color .12s ease, border-color .12s ease; }
 .game-row:hover { background: var(--bg-cell-letter); border-left-color: var(--color-primary); }
 .game-row:focus-visible { outline: none; background: var(--bg-cell-letter); border-left-color: var(--color-primary); }
@@ -225,13 +228,13 @@ pub const GAME_LIST_CSS: &str = "
 .game-row-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
 .game-row-title { font-weight: 700; font-size: var(--fs-md); color: var(--text-primary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.game-row-meta { display: flex; align-items: center; gap: .5rem;
+.game-row-meta { display: flex; align-items: center; gap: var(--space-sm);
   font-family: var(--mono, monospace); font-size: var(--fs-2xs); color: var(--text-secondary); }
 
-.game-row-side { flex-shrink: 0; display: flex; align-items: center; gap: .625rem; }
+.game-row-side { flex-shrink: 0; display: flex; align-items: center; gap: var(--space-sm); }
 .game-row-score { font-family: var(--mono, monospace); font-size: var(--fs-xs); font-weight: 700;
   color: var(--pastel-yellow); }
-.game-row-action { border: 1px solid var(--border-app); padding: .25rem .625rem;
+.game-row-action { border: 1px solid var(--border-app); padding: var(--space-xs) var(--space-sm);
   font-family: var(--mono, monospace); font-size: var(--fs-2xs); font-weight: 700;
   text-transform: uppercase; color: var(--text-secondary); }
 .game-row:hover .game-row-action, .game-row:focus-visible .game-row-action {
@@ -243,7 +246,7 @@ pub const GAME_LIST_CSS: &str = "
 
 @media (max-width: 760px) {
   /* Comfortable tap target on touch, and no hover-stick on mobile Safari. */
-  .game-row { padding: 1rem; min-height: 44px; }
+  .game-row { padding: var(--space-md); min-height: 44px; }
   .game-row:hover { background: transparent; border-left-color: transparent; }
   /* Progress bar yields first when a small row runs out of width. */
   .game-progress { width: 48px; }

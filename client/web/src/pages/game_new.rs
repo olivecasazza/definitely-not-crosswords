@@ -21,7 +21,7 @@ use crate::Route;
 /// before the game starts. `direction` is the wire format "ACROSS"/"DOWN".
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SilhouetteQ {
+pub(crate) struct SilhouetteQ {
     root_x: i32,
     root_y: i32,
     direction: String,
@@ -69,7 +69,7 @@ fn silhouette_cells(qs: &[SilhouetteQ]) -> (i32, i32, Vec<(i32, i32)>) {
 
 /// Blank grid shape as a dot-matrix of squares. Pure presentational.
 #[component]
-fn Silhouette(questions: Vec<SilhouetteQ>) -> Element {
+pub(crate) fn Silhouette(questions: Vec<SilhouetteQ>) -> Element {
     let (w, h, cells) = silhouette_cells(&questions);
     if w == 0 || h == 0 {
         return rsx! {};
@@ -94,7 +94,7 @@ fn Silhouette(questions: Vec<SilhouetteQ>) -> Element {
                     y: "{y}",
                     width: "9",
                     height: "9",
-                    fill: "var(--bg-cell-letter)",
+                    fill: "color-mix(in srgb, var(--text-primary) 24%, transparent)",
                 }
             }
         }
@@ -299,7 +299,7 @@ fn upgrade_card() -> Element {
     // actually be purchased (DEF-166).
     let pro_checkout = use_app_state().feature(|f| f.pro_checkout);
     rsx! {
-        div { class: "app-card", style: "padding: 1rem; display: flex; flex-direction: column; gap: .625rem; align-items: flex-start; flex-shrink: 0;",
+        div { class: "app-card", style: "padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); align-items: flex-start; flex-shrink: 0;",
             p { style: "font-size: var(--fs-sm); font-weight: 600; margin: 0; color: var(--text-primary);",
                 "You've used all your puzzle generations this month."
             }
@@ -331,7 +331,7 @@ impl PanelKind for Panel {
 }
 
 fn default_layout() -> Vec<PanelWin<Panel>> {
-    crate::workspace::split_defaults(Panel::Puzzle, Panel::Start, 0.72, 16.0, 16.0)
+    crate::workspace::split_defaults(Panel::Puzzle, Panel::Start, 6, 16.0, 16.0)
 }
 
 #[component]
@@ -384,22 +384,23 @@ pub fn GameNew(id: String) -> Element {
         last_recipe: use_signal(|| None),
     };
 
-    let ws = crate::workspace::use_panel_workspace("game_new_layout", default_layout);
+    // "_v2": the default tile spans changed; a saved layout would keep the old ones.
+    let ws = crate::workspace::use_panel_workspace("game_new_layout_v3", default_layout);
     crate::store::sync_panel_mode(ws.snapshot);
 
     let mut details_res = details_res;
     let body = move |kind: Panel, _max: bool| -> Element {
         let details_snapshot = details_res.read_unchecked();
         match (&*details_snapshot, kind) {
-            (None, _) => status("muted", "Loading…", true),
+            (None, _) => status("muted", "Loading the puzzle…", true),
             (Some(Err(e)), Panel::Puzzle) => rsx! {
-                div { class: "app-card", style: "padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem;",
+                div { class: "app-card", style: "padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-md);",
                     h1 {
-                        style: "font-size: 1.125rem; font-weight: 700; font-family: monospace; text-transform: uppercase; color: var(--pastel-red); margin: 0;",
+                        style: "font-size: 1.125rem; font-weight: 700; font-family: var(--mono); text-transform: uppercase; color: var(--pastel-red); margin: 0;",
                         "Game Unavailable"
                     }
                     p { class: "muted", style: "font-size: var(--fs-sm);", "This puzzle could not be found or is not available to start." }
-                    p { class: "error", style: "font-size: var(--fs-xs); font-family: monospace;", "{e}" }
+                    p { class: "error", style: "font-size: var(--fs-xs); font-family: var(--mono);", {net::trpc_err_msg(e.clone())} }
                     div { class: "row",
                         Button {  on_press: move |_| details_res.restart(), "Retry" }
                         Link { to: Route::Games {}, class: "pk-btn", "Back to Games" }
@@ -439,9 +440,9 @@ pub fn GameNew(id: String) -> Element {
                 let advanced = *advanced_open.read();
 
                 let create_pane = match session {
-                    None => status("muted", "Loading…", true),
+                    None => status("muted", "Loading the puzzle…", true),
                     Some(None) => rsx! {
-                        div { class: "app-card", style: "padding: 1.5rem; display: flex; flex-direction: column; gap: .75rem; align-items: flex-start;",
+                        div { class: "app-card", style: "padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); align-items: flex-start;",
                             p { style: "font-size: var(--fs-sm); font-weight: 600; margin: 0; color: var(--text-primary);",
                                 "Sign in to create puzzles"
                             }
@@ -452,9 +453,9 @@ pub fn GameNew(id: String) -> Element {
                         }
                     },
                     Some(Some(_)) => rsx! {
-                        div { style: "display: flex; flex-direction: column; gap: 1.25rem;",
+                        div { style: "display: flex; flex-direction: column; gap: var(--space-md);",
                             // Eyebrow + quota line (top-right)
-                            div { style: "display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap;",
+                            div { style: "display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap;",
                                 p {
                                     class: "muted",
                                     style: "font-size: var(--fs-2xs); font-family: var(--mono, monospace); text-transform: uppercase; letter-spacing: .1em; margin: 0;",
@@ -469,7 +470,7 @@ pub fn GameNew(id: String) -> Element {
                                 }
                             }
                             // Topic
-                            div { style: "display: flex; flex-direction: column; gap: .375rem;",
+                            div { style: "display: flex; flex-direction: column; gap: var(--space-xs);",
                                 label {
                                     r#for: "gn-topic",
                                     class: "muted",
@@ -479,7 +480,7 @@ pub fn GameNew(id: String) -> Element {
                                 input {
                                     id: "gn-topic",
                                     class: "pk-input",
-                                    style: "padding: .75rem 1rem; font-size: 1.125rem; width: 100%;",
+                                    style: "padding: var(--space-sm) var(--space-md); font-size: 1.125rem; width: 100%;",
                                     r#type: "text",
                                     placeholder: "e.g. deep sea creatures",
                                     value: "{topic}",
@@ -506,7 +507,7 @@ pub fn GameNew(id: String) -> Element {
                                 }
                             }
                             // Size
-                            div { style: "display: flex; flex-direction: column; gap: .375rem;",
+                            div { style: "display: flex; flex-direction: column; gap: var(--space-xs);",
                                 span {
                                     class: "muted",
                                     style: "font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em;",
@@ -529,17 +530,17 @@ pub fn GameNew(id: String) -> Element {
                                 if advanced { "Advanced ▴" } else { "Advanced ▸" }
                             }
                             if advanced {
-                                div { style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: .75rem;",
+                                div { style: "display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--space-sm);",
                                     for (lbl, value, min_v, max_v, idx) in [
                                         ("Min word len", *min_len.read(), 2i64, 50i64, 0usize),
                                         ("Max word len", *max_len.read(), 2, 50, 1),
                                         ("Answers", *answers.read(), 1, 250, 2),
                                     ] {
-                                        label { class: "muted", style: "display: flex; flex-direction: column; gap: .25rem; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em;",
+                                        label { class: "muted", style: "display: flex; flex-direction: column; gap: var(--space-xs); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em;",
                                             {lbl}
                                             input {
                                                 class: "pk-input",
-                                                style: "padding: .375rem .5rem; font-size: var(--fs-md);",
+                                                style: "padding: var(--space-xs) var(--space-sm); font-size: var(--fs-md);",
                                                 r#type: "number",
                                                 min: "{min_v}",
                                                 max: "{max_v}",
@@ -591,7 +592,7 @@ pub fn GameNew(id: String) -> Element {
                 };
 
                 rsx! {
-                    div { style: "display: flex; flex-direction: column; gap: 1.5rem;",
+                    div { style: "display: flex; flex-direction: column; gap: var(--space-md);",
                         SectionTabs {
                             tabs: vec!["Play this puzzle".to_string(), "Create your own".to_string()],
                             active: tab,
@@ -599,11 +600,11 @@ pub fn GameNew(id: String) -> Element {
                         }
                         if tab == 0 {
                             // Header
-                            div { style: "display: flex; flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap;",
+                            div { style: "display: flex; flex-direction: row; align-items: flex-start; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap;",
                                 div {
                                     p {
                                         class: "muted",
-                                        style: "font-size: var(--fs-2xs); font-family: var(--mono, monospace); text-transform: uppercase; letter-spacing: .1em; margin: 0 0 .5rem 0;",
+                                        style: "font-size: var(--fs-2xs); font-family: var(--mono, monospace); text-transform: uppercase; letter-spacing: .1em; margin: 0 0 var(--space-sm) 0;",
                                         "New Game"
                                     }
                                     h1 {
@@ -650,7 +651,7 @@ pub fn GameNew(id: String) -> Element {
                 let status_now = gen.status.read().clone();
                 if status_now == "idle" {
                     rsx! {
-                        div { class: "muted", style: "font-size: var(--fs-sm); text-align: center; padding: 2rem 0;",
+                        div { class: "muted", style: "font-size: var(--fs-sm); text-align: center; padding: var(--space-md) 0;",
                             "Your puzzle will build here."
                         }
                     }
@@ -667,7 +668,7 @@ pub fn GameNew(id: String) -> Element {
                         None
                     };
                     rsx! {
-                        div { style: "display: flex; flex-direction: column; gap: 1rem; height: 100%;",
+                        div { style: "display: flex; flex-direction: column; gap: var(--space-md); height: 100%;",
                             // Log/progress: the shared GenerationProgress component,
                             // wrapped so the feed takes the remaining panel height.
                             div { style: "flex: 1 1 auto; min-height: 0;",
@@ -685,7 +686,7 @@ pub fn GameNew(id: String) -> Element {
                                     // upgrade card as the recipe CTA, never a modal.
                                     {upgrade_card()}
                                 } else {
-                                    div { class: "app-card", style: "padding: 1rem; display: flex; flex-direction: column; gap: .75rem; border-color: var(--color-error); flex-shrink: 0;",
+                                    div { class: "app-card", style: "padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); border-color: var(--color-error); flex-shrink: 0;",
                                         p { class: "error", style: "font-size: var(--fs-sm); margin: 0;", "{gen.error}" }
                                         Button {
 
@@ -705,7 +706,7 @@ pub fn GameNew(id: String) -> Element {
                                 }
                             }
                             if let Some((gid, gtitle)) = game {
-                                div { class: "app-card", style: "padding: 1rem; display: flex; flex-direction: column; gap: .75rem; border-color: var(--color-success); flex-shrink: 0;",
+                                div { class: "app-card", style: "padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); border-color: var(--color-success); flex-shrink: 0;",
                                     p {
                                         class: "muted",
                                         style: "font-size: var(--fs-2xs); font-family: var(--mono, monospace); text-transform: uppercase; letter-spacing: .1em; margin: 0;",
@@ -828,7 +829,7 @@ pub fn GameNew(id: String) -> Element {
                 };
 
                 rsx! {
-                    div { style: "display: flex; flex-direction: column; gap: 1rem;",
+                    div { style: "display: flex; flex-direction: column; gap: var(--space-md);",
                         if !start_error.read().is_empty() {
                             p { class: "error", style: "font-size: var(--fs-sm);", "{start_error}" }
                         }
@@ -877,7 +878,7 @@ pub fn GameNew(id: String) -> Element {
                                     div { class: "gn-invite",
                                         p { class: "gn-invite-label muted", "Share this link to play co-op" }
                                         code { class: "gn-invite-url", "{url}" }
-                                        div { style: "display: flex; flex-direction: row; gap: .5rem; flex-wrap: wrap;",
+                                        div { style: "display: flex; flex-direction: row; gap: var(--space-sm); flex-wrap: wrap;",
                                             Button {  on_press: copy_link, "Copy link" }
                                             Button { class: "pk-btn primary", on_press: enter_game, "Enter game →" }
                                         }
@@ -886,7 +887,7 @@ pub fn GameNew(id: String) -> Element {
                             }
                         }
                         // Panel footer
-                        div { style: "margin-top: auto; padding-top: 1rem;",
+                        div { style: "margin-top: auto; padding-top: var(--space-md);",
                             Link { to: Route::Games {}, class: "pk-btn", style: "justify-content: center;", "← Back to Games" }
                         }
                     }
@@ -902,7 +903,7 @@ pub fn GameNew(id: String) -> Element {
 }
 
 const NEW_CSS: &str = "
-.gn-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .75rem; }
+.gn-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-sm); }
 /* The silhouette takes the panel's remaining height and scales inside it —
    a fixed-pixel svg in a viewport-sized panel parks half the canvas empty. */
 .gn-silhouette {
@@ -915,8 +916,8 @@ const NEW_CSS: &str = "
 .gn-silhouette svg { max-width: min(100%, 560px); max-height: 100%; height: auto; }
 .gn-status { font-size: var(--fs-sm); font-family: var(--mono, monospace); text-transform: uppercase;
   letter-spacing: .05em; color: var(--text-secondary); margin: 0; }
-.gn-invite { border: 1px solid var(--border-app); background: var(--bg-cell-empty); padding: .75rem;
-  display: flex; flex-direction: column; gap: .5rem; }
+.gn-invite { border: 1px solid var(--border-app); background: var(--bg-cell-empty); padding: var(--space-sm);
+  display: flex; flex-direction: column; gap: var(--space-sm); }
 .gn-invite-label { font-size: var(--fs-2xs); font-family: var(--mono, monospace); text-transform: uppercase;
   letter-spacing: .05em; margin: 0; }
 .gn-invite-url { font-family: var(--mono, monospace); font-size: var(--fs-xs); color: var(--text-secondary);

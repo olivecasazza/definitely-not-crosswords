@@ -256,18 +256,18 @@ const PROGRESS_CSS: &str = r#"
 .gp-root {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: var(--space-sm);
     height: 100%;
-    padding: 0.5rem 0.625rem;
+    padding: var(--space-sm) var(--space-sm);
     box-sizing: border-box;
-    font-family: monospace;
+    font-family: var(--mono);
 }
 .gp-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid var(--border-app);
-    padding-bottom: 0.375rem;
+    padding-bottom: var(--space-xs);
     flex-shrink: 0;
 }
 .gp-title {
@@ -282,7 +282,7 @@ const PROGRESS_CSS: &str = r#"
 .gp-bar-section {
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: var(--space-xs);
     flex-shrink: 0;
 }
 .gp-bar-meta {
@@ -322,13 +322,13 @@ const PROGRESS_CSS: &str = r#"
     flex-direction: column;
     gap: 0.0625rem;
     background: var(--bg-cell-empty);
-    padding: 0.375rem 0.5rem;
+    padding: var(--space-xs) var(--space-sm);
     font-size: var(--fs-xs);
     line-height: 1.65;
 }
 .gp-line {
     display: flex;
-    gap: 0.5rem;
+    gap: var(--space-sm);
     align-items: baseline;
 }
 .gp-ts {

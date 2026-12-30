@@ -36,7 +36,8 @@ pub async fn try_handle(proc: &str, input: &Value, ctx: &Ctx) -> Option<Result<V
 /// request of the UTC day with `INSERT ... ON CONFLICT DO NOTHING` + re-select,
 /// so concurrent first requests all converge on the same row.
 ///
-/// Response: `{ gameId, title, clues, alreadyCompleted, activeGameId }` —
+/// Response: `{ gameId, title, clues, questions, sampleClues, alreadyCompleted,
+/// activeGameId }` — `questions` is answer-free grid geometry;
 /// `alreadyCompleted` / `activeGameId` are only meaningful with a session
 /// (false / null otherwise).
 async fn get_daily(ctx: &Ctx) -> Result<Value, String> {
@@ -147,10 +148,50 @@ async fn get_daily(ctx: &Ctx) -> Result<Value, String> {
         None => (false, None),
     };
 
+    // Preview for the featured panel. Geometry only for the grid: answers
+    // contribute their length and nothing else.
+    let question_rows = sqlx::query(
+        r#"
+        SELECT number, "rootX" AS root_x, "rootY" AS root_y, direction::text AS direction,
+               length(answer) AS len, "questionText" AS text
+        FROM "Question"
+        WHERE "gameId" = $1
+        ORDER BY number, direction
+        "#,
+    )
+    .bind(&game_id)
+    .fetch_all(&ctx.pool)
+    .await
+    .map_err(|e| sanitised_db_error("load the daily preview", &e))?;
+    let questions: Vec<Value> = question_rows
+        .iter()
+        .map(|q| {
+            json!({
+                "rootX": q.get::<i32, _>("root_x"),
+                "rootY": q.get::<i32, _>("root_y"),
+                "direction": q.get::<String, _>("direction"),
+                "len": q.get::<i32, _>("len"),
+            })
+        })
+        .collect();
+    let sample_clues: Vec<Value> = question_rows
+        .iter()
+        .take(3)
+        .map(|q| {
+            json!({
+                "number": q.get::<i32, _>("number"),
+                "direction": q.get::<String, _>("direction"),
+                "text": q.get::<String, _>("text"),
+            })
+        })
+        .collect();
+
     Ok(json!({
         "gameId": game_id,
         "title": title,
         "clues": clues,
+        "questions": questions,
+        "sampleClues": sample_clues,
         "alreadyCompleted": already_completed,
         "activeGameId": active_game_id,
     }))

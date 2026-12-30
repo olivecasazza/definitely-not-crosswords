@@ -534,6 +534,8 @@
               .boot-build{margin:0;font:500 .6875rem/1.4 Inconsolata,ui-monospace,monospace;color:var(--b-dim)}
               .boot-err{margin:0;font:700 .75rem/1.4 Inconsolata,ui-monospace,monospace;color:var(--b-err);
                 overflow-wrap:anywhere;min-height:3.15rem}
+              .boot-bar{height:3px;background:var(--b-line);overflow:hidden}
+              #boot-fill{height:100%;width:0;background:var(--b-primary)}
               .boot-actions{display:flex;gap:.5rem;flex-wrap:wrap}
               /* DEF-183 D3: the error line and the action row are ALWAYS rendered and
                  toggled by visibility, so the space they need is reserved before the user
@@ -572,6 +574,7 @@
                   <p class="boot-mark">definitely-not-crosswords</p>
                   <h1 class="boot-title" id="boot-title" tabindex="-1">Loading</h1>
                   <p class="boot-body" id="boot-body">Fetching the app&#8230;</p>
+                  <div class="boot-bar" aria-hidden="true"><div id="boot-fill"></div></div>
                   <p class="boot-build">Build <span data-build="__BUILD_SHA__">__BUILD_SHA__</span></p>
                   <p class="boot-err" id="boot-err" aria-hidden="true"></p>
                   <div class="boot-actions" id="boot-actions" aria-hidden="true">
@@ -605,7 +608,11 @@
 
               // Theme continuity: main.rs:83-88 reads the same key from inside the app, so
               // setting the class here (before first paint) just removes the dark flash.
-              try { if (localStorage.getItem("theme") === "light")
+                  // gloo-storage persists JSON, so the stored value is `"light"`
+                  // with quotes; a raw compare never matched and light mode
+                  // repainted dark on every reload (main.rs reads the same key
+                  // through LocalStorage, which parses).
+                  try { if (JSON.parse(localStorage.getItem("theme")) === "light")
                       document.documentElement.classList.add("light-mode"); } catch {}
 
               let tries = 0, tSlow = 0, tFail = 0, gen = 0, booted = false;
@@ -656,7 +663,26 @@
                   // reintroduce query params on anything but this one top-level glue URL.
                   const glue = `/_assets/__BUNDLE_HASH__/crossword-web.js''${auto || tries ? `?r=''${Date.now()}` : ""}`;
                   const mod = await import(glue);
-                  await mod.default();
+                  // Stream the wasm through a byte counter so the card can show
+                  // progress. __WASM_SIZE__ is the decoded size: Content-Length
+                  // is the compressed one behind a CDN.
+                  const res = await fetch("/_assets/__BUNDLE_HASH__/crossword-web_bg.wasm");
+                  if (!res.ok) throw new Error(`Download failed (''${res.status})`);
+                  const mb = (n) => (n / 1048576).toFixed(1);
+                  const total = __WASM_SIZE__;
+                  let got = 0;
+                  const counted = res.body.pipeThrough(new TransformStream({
+                    transform(chunk, ctl) {
+                      got += chunk.byteLength;
+                      ctl.enqueue(chunk);
+                      if (g !== gen) return;
+                      arm(g); // the timeout is for a stalled download, not a slow one
+                      const fill = $("boot-fill");
+                      if (fill) fill.style.width = `''${Math.min(100, (got / total) * 100)}%`;
+                      setBody(got < total ? `Downloading the app… ''${mb(got)} of ''${mb(total)} MB` : "Starting the app…");
+                    },
+                  }));
+                  await mod.default({ module_or_path: new Response(counted, { headers: { "Content-Type": "application/wasm" } }) });
                 } catch (e) {
                   if (g !== gen || booted) return;       // a newer attempt, or the app itself, owns the card now
                   if (!auto && tries++ < 1) { mark("retrying"); await delay(1500); return boot(true); }
@@ -686,7 +712,8 @@
               </script>
               </body></html>
               HTML
-              sed -i "s|__BUNDLE_HASH__|$bundleHash|g; s|__BUILD_SHA__|$BUILD_SHA|g" $out/index.html
+              wasmSize=$(stat -c %s $out/_assets/$bundleHash/crossword-web_bg.wasm)
+              sed -i "s|__BUNDLE_HASH__|$bundleHash|g; s|__BUILD_SHA__|$BUILD_SHA|g; s|__WASM_SIZE__|$wasmSize|g" $out/index.html
             '';
             dontInstall = true;
           };

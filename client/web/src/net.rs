@@ -66,7 +66,10 @@ fn status_error(status: u16) -> Option<String> {
 pub fn trpc_err_msg(e: String) -> String {
     if let Ok(v) = serde_json::from_str::<Value>(&e) {
         if let Some(msg) = v.get("message").and_then(|m| m.as_str()) {
-            return msg.to_string();
+            return match msg {
+                "UNAUTHORIZED" => "You need to sign in to do that.".into(),
+                _ => msg.to_string(),
+            };
         }
     }
     e

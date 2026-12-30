@@ -48,12 +48,12 @@ pub fn brand_panel(subtitle: &str) -> Element {
     // so it must not read as purchasable where billing is off (DEF-166).
     let pro_checkout = state.feature(|f| f.pro_checkout);
     rsx! {
-        div { style: "display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; text-align:center; gap:1rem; padding:1.5rem;",
+        div { style: "display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; text-align:center; gap:var(--space-md); padding:var(--space-md);",
             BrandLogo { size: 72 }
             h1 { style: "font-family: var(--mono, monospace); font-size: 1.3rem; font-weight: 800; margin: 0;",
                 "definitely-not-crosswords" }
             p { class: "muted", style: "font-size: var(--fs-sm); line-height: 1.6; max-width: 16rem;", "{subtitle}" }
-            div { style: "display:flex; flex-direction:column; gap:.375rem; max-width:18rem; font-family: var(--mono, monospace); font-size: var(--fs-2xs); line-height:1.6;",
+            div { style: "display:flex; flex-direction:column; gap:var(--space-xs); max-width:18rem; font-family: var(--mono, monospace); font-size: var(--fs-2xs); line-height:1.6;",
                 p { class: "muted", style: "margin:0;",
                     "Free — solve unlimited puzzles, generate 5 a month, teams of 4." }
                 p { class: "muted", style: "margin:0;",

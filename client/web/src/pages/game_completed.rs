@@ -128,7 +128,7 @@ impl PanelKind for Panel {
 }
 
 fn default_layout() -> Vec<PanelWin<Panel>> {
-    crate::workspace::split_defaults(Panel::Rankings, Panel::NextUp, 0.72, 16.0, 16.0)
+    crate::workspace::split_defaults(Panel::Rankings, Panel::NextUp, 4, 16.0, 16.0)
 }
 
 #[component]
@@ -166,11 +166,8 @@ pub fn GameCompleted(id: String) -> Element {
     let start_error = use_signal(String::new);
     let nav = use_navigator();
 
-    // "_v2": v1 resolves persisted panel IDs through the catalog rather than
-    // enum serde aliases, so the former `Summary` → `NextUp` alias cannot
-    // preserve that panel's old geometry. Start one clean v1 layout while
-    // leaving the legacy `game_completed_layout` record untouched.
-    let ws = crate::workspace::use_panel_workspace("game_completed_layout_v2", default_layout);
+    // "_v3": the default tile spans changed; a saved layout would keep the old ones.
+    let ws = crate::workspace::use_panel_workspace("game_completed_layout_v4", default_layout);
     crate::store::sync_panel_mode(ws.snapshot);
 
     // Snapshot resource state via Rc so both panel arms of the body closure share it.
@@ -186,11 +183,11 @@ pub fn GameCompleted(id: String) -> Element {
                 match data_snap.as_ref() {
                     None => status("muted", "Analyzing results…", true),
                     Some(Err(e)) => rsx! {
-                        div { style: "display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 3rem;",
-                            div { class: "app-card", style: "max-width: 28rem; width: 100%; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; font-family: monospace;",
+                        div { style: "display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-md);",
+                            div { class: "app-card", style: "max-width: 28rem; width: 100%; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-md); font-family: var(--mono);",
                                 span { class: "error", style: "font-size: var(--fs-sm); font-weight: 700; text-transform: uppercase;", "Error Loading Match Details" }
                                 p { class: "muted", style: "font-size: var(--fs-xs);", "The requested game could not be found." }
-                                p { class: "error", style: "font-size: var(--fs-xs);", "{e}" }
+                                p { class: "error", style: "font-size: var(--fs-xs);", {net::trpc_err_msg(e.clone())} }
                                 div { class: "row",
                                     Button {  on_press: move |_| data_res.restart(), "Retry" }
                                     Link { to: Route::Games {}, class: "pk-btn", "Back to Lobby" }
@@ -199,11 +196,11 @@ pub fn GameCompleted(id: String) -> Element {
                         }
                     },
                     Some(Ok(None)) => rsx! {
-                        div { style: "display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 3rem;",
-                            div { class: "app-card", style: "max-width: 28rem; width: 100%; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; font-family: monospace;",
+                        div { style: "display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-md);",
+                            div { class: "app-card", style: "max-width: 28rem; width: 100%; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-md); font-family: var(--mono);",
                                 span { class: "error", style: "font-size: var(--fs-sm); font-weight: 700; text-transform: uppercase;", "Game Not Found" }
                                 p { class: "muted", style: "font-size: var(--fs-xs);", "This completed game could not be found." }
-                                Link { to: Route::Games {}, class: "pk-btn", style: "text-align: center; margin-top: .5rem;", "Back to Lobby" }
+                                Link { to: Route::Games {}, class: "pk-btn", style: "text-align: center; margin-top: var(--space-sm);", "Back to Lobby" }
                             }
                         }
                     },
@@ -242,12 +239,12 @@ pub fn GameCompleted(id: String) -> Element {
                         });
 
                         rsx! {
-                            div { style: "display: flex; flex-direction: column; gap: 2rem; height: 100%; overflow-y: auto;",
+                            div { style: "display: flex; flex-direction: column; gap: var(--space-md); height: 100%; overflow-y: auto;",
 
                                 // Victory banner
                                 div {
                                     class: "app-card",
-                                    style: "padding: 2rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: .75rem; border-color: color-mix(in srgb, var(--pastel-green) 30%, transparent);",
+                                    style: "padding: var(--space-md); text-align: center; display: flex; flex-direction: column; align-items: center; gap: var(--space-sm); border-color: color-mix(in srgb, var(--pastel-green) 30%, transparent);",
                                     div {
                                         style: "width: 4rem; height: 4rem; background: color-mix(in srgb, var(--pastel-green) 10%, transparent); border: 1px solid color-mix(in srgb, var(--pastel-green) 30%, transparent); display: flex; align-items: center; justify-content: center; font-size: 2rem;",
                                         "🎉"
@@ -258,13 +255,13 @@ pub fn GameCompleted(id: String) -> Element {
                                     }
                                     p {
                                         class: "muted",
-                                        style: "font-size: var(--fs-xs); font-family: monospace; text-transform: uppercase; margin: 0;",
+                                        style: "font-size: var(--fs-xs); font-family: var(--mono); text-transform: uppercase; margin: 0;",
                                         "Game Room: "
                                         span { style: "color: var(--text-primary); font-weight: 700;", "{data.game.title}" }
                                     }
                                     span {
                                         class: "muted",
-                                        style: "font-size: var(--fs-2xs); font-family: monospace; text-transform: uppercase; border-top: 1px solid var(--border-app); padding-top: .75rem; width: 100%; max-width: 20rem;",
+                                        style: "font-size: var(--fs-2xs); font-family: var(--mono); text-transform: uppercase; border-top: 1px solid var(--border-app); padding-top: var(--space-sm); width: 100%; max-width: 20rem;",
                                         "COMPLETED: "
                                         span { style: "color: var(--text-primary); font-weight: 700;", "{format_date(&data.created_at)}" }
                                     }
@@ -273,9 +270,9 @@ pub fn GameCompleted(id: String) -> Element {
                                 // Your Result — personal read directly under the
                                 // banner (which already carries title + date).
                                 if let Some((place, score, accuracy, time)) = my_result {
-                                    div { style: "display: flex; flex-direction: column; gap: .75rem; font-family: monospace;",
-                                        h2 { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; margin: 0; padding: 0 .25rem;", "Your Result" }
-                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: .75rem;",
+                                    div { style: "display: flex; flex-direction: column; gap: var(--space-sm); font-family: var(--mono);",
+                                        h2 { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; margin: 0; padding: 0 var(--space-xs);", "Your Result" }
+                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: var(--space-sm);",
                                             StatTile { label: "Score".to_string(), value: score.to_string() }
                                             StatTile { label: "Accuracy".to_string(), value: format!("{accuracy}%") }
                                             StatTile { label: "Place".to_string(), value: format!("{place} of {rankings_len}") }
@@ -285,7 +282,7 @@ pub fn GameCompleted(id: String) -> Element {
                                                 StatTile { label: "Time".to_string(), value: t }
                                             }
                                         }
-                                        div { style: "display: flex; gap: .75rem;",
+                                        div { style: "display: flex; gap: var(--space-sm);",
                                             Button {
 
                                                 style: "flex: 1; justify-content: center; font-size: var(--fs-md); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;",
@@ -315,13 +312,13 @@ pub fn GameCompleted(id: String) -> Element {
                                 }
 
                                 // Standings header
-                                div { style: "display: flex; align-items: center; justify-content: space-between; font-family: monospace; padding: 0 .25rem;",
+                                div { style: "display: flex; align-items: center; justify-content: space-between; font-family: var(--mono); padding: 0 var(--space-xs);",
                                     h2 { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; margin: 0;", "Match Standings" }
                                     span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "{rankings_len} Players" }
                                 }
 
                                 // Rank cards
-                                div { style: "display: flex; flex-direction: column; gap: .75rem;",
+                                div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                                     for (index, score_record) in rankings.iter().enumerate() {
                                         {
                                             let is_me = current_email.as_deref()
@@ -349,17 +346,17 @@ pub fn GameCompleted(id: String) -> Element {
                                             rsx! {
                                                 div { class: "{card_style}",
                                                     // Rank badge + avatar + name
-                                                    div { style: "display: flex; align-items: center; gap: 1rem; min-width: 0;",
+                                                    div { style: "display: flex; align-items: center; gap: var(--space-md); min-width: 0;",
                                                         RankBadge { index, label: rank_n }
                                                         div { class: "cg-avatar",
                                                             Identicon { seed: display_name.to_string(), size: 30 }
                                                         }
                                                         div { style: "display: flex; flex-direction: column; min-width: 0;",
                                                             span {
-                                                                style: "font-size: var(--fs-sm); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: .375rem;",
+                                                                style: "font-size: var(--fs-sm); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: var(--space-xs);",
                                                                 "{display_name}"
                                                                 if is_me {
-                                                                    span { style: "font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .1em; color: var(--pastel-yellow); border: 1px solid color-mix(in srgb, var(--pastel-yellow) 40%, transparent); padding: 0 .25rem; text-transform: uppercase;", "YOU" }
+                                                                    span { style: "font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .1em; color: var(--pastel-yellow); border: 1px solid color-mix(in srgb, var(--pastel-yellow) 40%, transparent); padding: 0 var(--space-xs); text-transform: uppercase;", "YOU" }
                                                                 }
                                                                 if score_record.member.is_owner {
                                                                     span { style: "font-size: var(--fs-2xs); color: var(--text-secondary); opacity: .6;", "👑" }
@@ -370,21 +367,21 @@ pub fn GameCompleted(id: String) -> Element {
                                                     }
 
                                                     // Scores
-                                                    div { style: "display: flex; align-items: center; gap: 1.5rem; flex-shrink: 0;",
+                                                    div { class: "cg-rank-scores", style: "display: flex; align-items: center; gap: var(--space-md); flex-shrink: 0;",
                                                         div { style: "display: flex; flex-direction: column; text-align: right;",
                                                             span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "Accuracy" }
                                                             span { style: "font-size: var(--fs-xs); font-weight: 700; color: var(--text-primary);", "{accuracy}%" }
                                                         }
                                                         div { style: "display: flex; flex-direction: column; text-align: right;",
                                                             span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "Guesses" }
-                                                            span { style: "font-size: var(--fs-xs); font-weight: 700; display: flex; align-items: center; gap: .25rem;",
+                                                            span { style: "font-size: var(--fs-xs); font-weight: 700; display: flex; align-items: center; gap: var(--space-xs);",
                                                                 span { style: "color: var(--pastel-green);", "{score_record.correct_guesses}" }
                                                                 span { class: "muted", "/" }
                                                                 span { style: "color: var(--pastel-red);", "{score_record.incorrect_guesses}" }
                                                             }
                                                         }
                                                         div {
-                                                            style: "display: flex; flex-direction: column; text-align: right; border-left: 1px solid var(--border-app); padding-left: 1rem; min-width: 4.375rem;",
+                                                            style: "display: flex; flex-direction: column; text-align: right; border-left: 1px solid var(--border-app); padding-left: var(--space-md); min-width: 4.375rem;",
                                                             title: "Scoring: each correct guess gives +10 pts, every incorrect guess subtracts -2 pts.",
                                                             span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "Score" }
                                                             span { style: "font-size: 1rem; font-weight: 900; color: var(--pastel-yellow);", "{score_record.score}" }
@@ -405,17 +402,18 @@ pub fn GameCompleted(id: String) -> Element {
                 match data_snap.as_ref() {
                     None => status("muted", "Analyzing results…", true),
                     Some(Err(_)) | Some(Ok(None)) => rsx! {
-                        div { style: "display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 3rem;",
-                            div { class: "app-card", style: "max-width: 28rem; width: 100%; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; font-family: monospace;",
+                        div { style: "display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-md);",
+                            div { class: "app-card", style: "max-width: 28rem; width: 100%; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-md); font-family: var(--mono);",
                                 span { class: "error", style: "font-size: var(--fs-sm); font-weight: 700; text-transform: uppercase;", "Game Not Found" }
                                 p { class: "muted", style: "font-size: var(--fs-xs);", "This completed game could not be found." }
-                                Link { to: Route::Games {}, class: "pk-btn", style: "text-align: center; margin-top: .5rem;", "← Back to Lobby" }
+                                Link { to: Route::Games {}, class: "pk-btn", style: "text-align: center; margin-top: var(--space-sm);", "← Back to Lobby" }
                             }
                         }
                     },
                     Some(Ok(Some(data))) => {
-                        let total_questions =
-                            data.game.questions.as_ref().map(|q| q.len()).unwrap_or(0);
+                        // The server currently sends `questions: null`; show no
+                        // count rather than a false "0".
+                        let total_questions = data.game.questions.as_ref().map(|q| q.len());
                         let total_guesses: i64 = data
                             .game_stats
                             .member_scores
@@ -436,12 +434,12 @@ pub fn GameCompleted(id: String) -> Element {
                         let rematch_id = data.game_id.clone();
 
                         rsx! {
-                            div { style: "display: flex; flex-direction: column; gap: 1.5rem; height: 100%; overflow-y: auto;",
+                            div { style: "display: flex; flex-direction: column; gap: var(--space-md); height: 100%; overflow-y: auto;",
 
                                 // Rematch — only when the server sent the source gameId
                                 // (older servers don't; hide rather than guess).
                                 if let Some(game_id) = rematch_id {
-                                    div { class: "app-card", style: "padding: 1.5rem; display: flex; flex-direction: column; gap: .75rem; font-family: monospace;",
+                                    div { class: "app-card", style: "padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); font-family: var(--mono);",
                                         h3 { style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; margin: 0;", "Rematch" }
                                         if !start_error.read().is_empty() {
                                             p { class: "error", style: "font-size: var(--fs-xs); margin: 0;", "{start_error}" }
@@ -488,7 +486,7 @@ pub fn GameCompleted(id: String) -> Element {
                                     Link {
                                         to: Route::GameNew { id: next.id.clone() },
                                         class: "app-card",
-                                        style: "padding: 1.25rem 1.5rem; display: flex; flex-direction: column; gap: .25rem; font-family: monospace; text-decoration: none; color: inherit;",
+                                        style: "padding: var(--space-md) var(--space-md); display: flex; flex-direction: column; gap: var(--space-xs); font-family: var(--mono); text-decoration: none; color: inherit;",
                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .05em;", "Up Next" }
                                         span { style: "font-size: var(--fs-sm); font-weight: 700; color: var(--text-primary);",
                                             "{next.title} · {next.clues} clues"
@@ -497,17 +495,19 @@ pub fn GameCompleted(id: String) -> Element {
                                 }
 
                                 // Metrics mini-card
-                                div { class: "app-card", style: "padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; font-family: monospace;",
-                                    h3 { style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--border-app); padding-bottom: .75rem; margin: 0;", "Crossword Metrics" }
-                                    div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem;",
+                                div { class: "app-card", style: "padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-md); font-family: var(--mono);",
+                                    h3 { style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--border-app); padding-bottom: var(--space-sm); margin: 0;", "Crossword Metrics" }
+                                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--space-sm);",
                                         StatTile { label: "Source".to_string(), value: data.game.source.clone() }
-                                        StatTile { label: "Clues".to_string(), value: total_questions.to_string() }
+                                        if let Some(n) = total_questions {
+                                            StatTile { label: "Clues".to_string(), value: n.to_string() }
+                                        }
                                         StatTile { label: "Precision".to_string(), value: format!("{solve_precision}%") }
                                     }
                                 }
 
                                 // Links row
-                                div { style: "display: flex; gap: .75rem;",
+                                div { style: "display: flex; gap: var(--space-sm);",
                                     Link {
                                         to: Route::Stats {},
                                         class: "pk-btn",
@@ -537,13 +537,22 @@ pub fn GameCompleted(id: String) -> Element {
 
 const COMPLETED_CSS: &str = r#"
 .cg-rank-card {
-    padding: 1rem 1.25rem;
+    padding: var(--space-md) var(--space-md);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
-    font-family: monospace;
+    gap: var(--space-md);
+    font-family: var(--mono);
     transition: all .2s ease;
+}
+/* The scores block never shrinks, so on a narrow Rankings panel it squeezes
+   the player name to a few pixels (34px at phone width on v1). Once the panel
+   body is tile-narrow, stack the scores under the name instead. The rankings
+   panel body is the container this queries — nothing else on the page does. */
+.panel-rankings .panel-body { container-type: inline-size; }
+@container (max-width: 40rem) {
+    .cg-rank-card { flex-direction: column; align-items: stretch; gap: var(--space-sm); }
+    .cg-rank-scores { justify-content: flex-end; }
 }
 .cg-rank-card-me {
     border-color: color-mix(in srgb, var(--pastel-yellow) 40%, transparent);

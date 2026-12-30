@@ -153,7 +153,7 @@ pub fn ResetPassword() -> Element {
             if *done.read() {
                 div {
                     class: "success auth-note",
-                    style: "display: flex; flex-direction: column; gap: 1rem;",
+                    style: "display: flex; flex-direction: column; gap: var(--space-md);",
                     if in_request {
                         p { style: "margin: 0;", "If that address has an account, a reset link is on its way. It expires in 1 hour." }
                     } else {
@@ -162,7 +162,7 @@ pub fn ResetPassword() -> Element {
                     Link { to: crate::Route::Login {}, class: "pk-btn primary", style: "text-align: center;", "Sign In" }
                 }
             } else if *expired.read() && !in_request {
-                div { style: "display: flex; flex-direction: column; gap: 1rem;",
+                div { style: "display: flex; flex-direction: column; gap: var(--space-md);",
                     h2 {
                         class: "error",
                         style: "font-family: var(--mono, monospace); font-size: 1.125rem; font-weight: 700; text-transform: uppercase; margin: 0;",

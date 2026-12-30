@@ -51,11 +51,11 @@ impl PanelKind for Panel {
 fn default_layout() -> Vec<PanelWin<Panel>> {
     crate::workspace::grid_defaults(
         &[
-            Panel::Identity,
-            Panel::Subscription,
-            Panel::Danger,
-            Panel::Security,
-            Panel::Preferences,
+            (Panel::Identity, 3, 5),
+            (Panel::Security, 3, 3),
+            (Panel::Subscription, 2, 3),
+            (Panel::Preferences, 3, 2),
+            (Panel::Danger, 2, 2),
         ],
         3,
         16.0,
@@ -71,9 +71,9 @@ fn proc_missing(msg: &str) -> bool {
 }
 
 const FIELD_ERR: &str =
-    "color: var(--pastel-red); font-size: var(--fs-xs); font-family: monospace; margin: 0;";
-const INLINE_OK: &str = "font-size: var(--fs-xs); font-family: monospace; padding: .875rem; border: 1px solid color-mix(in srgb, var(--pastel-green) 20%, transparent); background: color-mix(in srgb, var(--pastel-green) 6%, transparent);";
-const INLINE_ERR: &str = "font-size: var(--fs-xs); font-family: monospace; padding: .875rem; border: 1px solid color-mix(in srgb, var(--pastel-red) 20%, transparent); background: color-mix(in srgb, var(--pastel-red) 6%, transparent);";
+    "color: var(--pastel-red); font-size: var(--fs-xs); font-family: var(--mono); margin: 0;";
+const INLINE_OK: &str = "font-size: var(--fs-xs); font-family: var(--mono); padding: var(--space-sm); border: 1px solid color-mix(in srgb, var(--pastel-green) 20%, transparent); background: color-mix(in srgb, var(--pastel-green) 6%, transparent);";
+const INLINE_ERR: &str = "font-size: var(--fs-xs); font-family: var(--mono); padding: var(--space-sm); border: 1px solid color-mix(in srgb, var(--pastel-red) 20%, transparent); background: color-mix(in srgb, var(--pastel-red) 6%, transparent);";
 
 #[component]
 pub fn Profile() -> Element {
@@ -168,7 +168,8 @@ pub fn Profile() -> Element {
         });
     });
 
-    let ws = crate::workspace::use_panel_workspace("profile_layout_v2", default_layout);
+    // "_v3": the default tile spans changed; a saved layout would keep the old ones.
+    let ws = crate::workspace::use_panel_workspace("profile_layout_v5", default_layout);
     crate::store::sync_panel_mode(ws.snapshot);
     // After all hooks so the hook order is stable across guard states.
     if let Some(gate) = crate::store::use_auth_guard(Role::User) {
@@ -206,7 +207,7 @@ pub fn Profile() -> Element {
                             Link {
                                 to: Route::Games {},
                                 class: "pk-btn",
-                                style: "width: max-content; font-size: var(--fs-md); font-family: monospace; text-transform: uppercase; letter-spacing: .05em;",
+                                style: "width: max-content; font-size: var(--fs-md); font-family: var(--mono); text-transform: uppercase; letter-spacing: .05em;",
                                 "← Back to Lobby"
                             }
                         }
@@ -227,24 +228,24 @@ pub fn Profile() -> Element {
                                 }
                             }
                             div { style: "text-align: center;",
-                                h2 { style: "font-weight: 700; font-size: 1.125rem; color: var(--text-primary); margin: 0 0 .25rem 0;", "{dn}" }
+                                h2 { style: "font-weight: 700; font-size: 1.125rem; color: var(--text-primary); margin: 0 0 var(--space-xs) 0;", "{dn}" }
                                 if let Some(u) = uname {
-                                    p { class: "muted", style: "font-size: var(--fs-xs); font-family: monospace; margin: 0 0 .25rem 0;", "@{u}" }
+                                    p { class: "muted", style: "font-size: var(--fs-xs); font-family: var(--mono); margin: 0 0 var(--space-xs) 0;", "@{u}" }
                                 }
-                                p { class: "muted", style: "font-size: var(--fs-xs); font-family: monospace; margin: 0;", "{email_label}" }
+                                p { class: "muted", style: "font-size: var(--fs-xs); font-family: var(--mono); margin: 0;", "{email_label}" }
                             }
                             div { class: "pf-meta-list",
                                 div { class: "pf-meta-row",
                                     span { class: "muted pf-meta-label", "Account Type:" }
-                                    span { style: "font-size: var(--fs-2xs); font-family: monospace; font-weight: 600; text-transform: uppercase; color: var(--pastel-yellow);", "{role_label}" }
+                                    span { style: "font-size: var(--fs-2xs); font-family: var(--mono); font-weight: 600; text-transform: uppercase; color: var(--pastel-yellow);", "{role_label}" }
                                 }
                                 div { class: "pf-meta-row",
                                     span { class: "muted pf-meta-label", "Status:" }
                                     span {
                                         style: if email_verified {
-                                            "font-size: var(--fs-2xs); font-family: monospace; font-weight: 600; text-transform: uppercase; color: var(--pastel-green);"
+                                            "font-size: var(--fs-2xs); font-family: var(--mono); font-weight: 600; text-transform: uppercase; color: var(--pastel-green);"
                                         } else {
-                                            "font-size: var(--fs-2xs); font-family: monospace; font-weight: 600; text-transform: uppercase; color: var(--text-secondary);"
+                                            "font-size: var(--fs-2xs); font-family: var(--mono); font-weight: 600; text-transform: uppercase; color: var(--text-secondary);"
                                         },
                                         if email_verified { "Verified" } else { "Unverified" }
                                     }
@@ -342,13 +343,13 @@ pub fn Profile() -> Element {
                                         updating.set(false);
                                     });
                                 },
-                                style: "display: flex; flex-direction: column; gap: 1rem;",
+                                style: "display: flex; flex-direction: column; gap: var(--space-md);",
                                 div { class: "pf-field",
                                     label { r#for: "profile-name", class: "pf-label", "Display Name" }
                                     input {
                                         id: "profile-name",
                                         class: "pk-input",
-                                        style: "width: 100%; padding: .75rem 1rem;",
+                                        style: "width: 100%; padding: var(--space-sm) var(--space-md);",
                                         r#type: "text",
                                         required: true,
                                         placeholder: "e.g. Olive Casazza",
@@ -366,7 +367,7 @@ pub fn Profile() -> Element {
                                     on_press: move |_| {},
                                     r#type: "submit",
                                     class: "pk-btn primary",
-                                    style: "width: 100%; justify-content: center; font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding: .75rem 1rem;",
+                                    style: "width: 100%; justify-content: center; font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding: var(--space-sm) var(--space-md);",
                                     disabled: updating(),
                                     if updating() { "Saving..." } else { "Update Profile" }
                                 }
@@ -440,14 +441,14 @@ pub fn Profile() -> Element {
                                     pw_busy.set(false);
                                 });
                             },
-                            style: "display: flex; flex-direction: column; gap: 1rem;",
+                            style: "display: flex; flex-direction: column; gap: var(--space-md);",
                             div { class: "pf-field",
                                 label { r#for: "pw-current", class: "pf-label", "Current Password" }
                                 div { class: "pf-input-row",
                                     input {
                                         id: "pw-current",
                                         class: "pk-input",
-                                        style: "flex: 1; padding: .75rem 1rem;",
+                                        style: "flex: 1; padding: var(--space-sm) var(--space-md);",
                                         r#type: if show_cur() { "text" } else { "password" },
                                         autocomplete: "current-password",
                                         value: "{cur_pw}",
@@ -471,7 +472,7 @@ pub fn Profile() -> Element {
                                     input {
                                         id: "pw-new",
                                         class: "pk-input",
-                                        style: "flex: 1; padding: .75rem 1rem;",
+                                        style: "flex: 1; padding: var(--space-sm) var(--space-md);",
                                         r#type: if show_new() { "text" } else { "password" },
                                         autocomplete: "new-password",
                                         value: "{new_pw}",
@@ -501,7 +502,7 @@ pub fn Profile() -> Element {
                                     input {
                                         id: "pw-confirm",
                                         class: "pk-input",
-                                        style: "flex: 1; padding: .75rem 1rem;",
+                                        style: "flex: 1; padding: var(--space-sm) var(--space-md);",
                                         r#type: if show_conf() { "text" } else { "password" },
                                         autocomplete: "new-password",
                                         value: "{confirm_pw}",
@@ -532,7 +533,7 @@ pub fn Profile() -> Element {
                                 on_press: move |_| {},
                                 r#type: "submit",
                                 class: "pk-btn primary",
-                                style: "width: 100%; justify-content: center; font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding: .75rem 1rem;",
+                                style: "width: 100%; justify-content: center; font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding: var(--space-sm) var(--space-md);",
                                 disabled: pw_busy(),
                                 if pw_busy() { "Changing…" } else { "Change Password" }
                             }
@@ -561,19 +562,19 @@ pub fn Profile() -> Element {
                     rsx! {
                         div { class: "pf-panel",
                             div { class: "pf-row",
-                                div { style: "display: flex; flex-direction: column; gap: .25rem;",
+                                div { style: "display: flex; flex-direction: column; gap: var(--space-xs);",
                                     span { class: "pf-meta-label muted", "Current Plan" }
                                     {ui::tag("pro · active", BadgeTone::Ok)}
                                 }
-                                div { style: "display: flex; flex-direction: column; gap: .25rem; align-items: flex-end; text-align: right;",
+                                div { style: "display: flex; flex-direction: column; gap: var(--space-xs); align-items: flex-end; text-align: right;",
                                     span { class: "pf-meta-label muted", "Generations" }
-                                    span { style: "font-size: var(--fs-sm); font-family: monospace;", "{quota_used} / \u{221e}" }
+                                    span { style: "font-size: var(--fs-sm); font-family: var(--mono);", "{quota_used} / \u{221e}" }
                                 }
                             }
                             if let Some(d) = renew_label.clone() {
                                 div { class: "pf-row",
                                     span { class: "pf-meta-label muted", "Renews" }
-                                    span { style: "font-size: var(--fs-sm); font-family: monospace;", "{d}" }
+                                    span { style: "font-size: var(--fs-sm); font-family: var(--mono);", "{d}" }
                                 }
                             }
                             Button {
@@ -724,11 +725,11 @@ pub fn Profile() -> Element {
                                         label { r#for: "pf-delete-confirm", class: "pf-label",
                                             "Type your email to confirm"
                                         }
-                                        p { class: "muted", style: "font-size: var(--fs-2xs); font-family: monospace; margin: 0;", "{email_label}" }
+                                        p { class: "muted", style: "font-size: var(--fs-2xs); font-family: var(--mono); margin: 0;", "{email_label}" }
                                         input {
                                             id: "pf-delete-confirm",
                                             class: "pk-input",
-                                            style: "width: 100%; padding: .75rem 1rem;",
+                                            style: "width: 100%; padding: var(--space-sm) var(--space-md);",
                                             r#type: "email",
                                             autocomplete: "off",
                                             placeholder: "you@example.com",
@@ -739,10 +740,10 @@ pub fn Profile() -> Element {
                                     if !delete_error.read().is_empty() {
                                         div { class: "error", style: INLINE_ERR, "{delete_error}" }
                                     }
-                                    div { style: "display: flex; flex-wrap: wrap; gap: .75rem;",
+                                    div { style: "display: flex; flex-wrap: wrap; gap: var(--space-sm);",
                                         Button {
                                             class: "pk-btn primary",
-                                            style: "font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; padding: .625rem 1rem; background: var(--pastel-red); border-color: var(--pastel-red); color: var(--contrast-ink);",
+                                            style: "font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; padding: var(--space-sm) var(--space-md); background: var(--pastel-red); border-color: var(--pastel-red); color: var(--contrast-ink);",
                                             disabled: !ready || deleting(),
                                             on_press: move |_| {
                                                 let email = email_for_delete.clone();
@@ -774,7 +775,7 @@ pub fn Profile() -> Element {
                                         }
                                         Button {
 
-                                            style: "font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; padding: .625rem 1rem;",
+                                            style: "font-size: var(--fs-md); font-weight: 600; text-transform: uppercase; padding: var(--space-sm) var(--space-md);",
                                             disabled: deleting(),
                                             on_press: move |_| {
                                                 danger_open.set(false);
@@ -803,17 +804,17 @@ const PROFILE_CSS: &str = r#"
 .pf-panel {
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: var(--space-md);
     height: 100%;
     overflow-y: auto;
 }
 .pf-avatar-card {
-    padding: 1.5rem;
+    padding: var(--space-md);
     display: flex;
     flex-direction: column;
     align-items: center;
     text-align: center;
-    gap: 1rem;
+    gap: var(--space-md);
 }
 .pf-avatar-circle {
     width: 6rem;
@@ -846,11 +847,11 @@ const PROFILE_CSS: &str = r#"
 }
 .pf-meta-list {
     border-top: 1px solid var(--border-app);
-    padding-top: 1rem;
+    padding-top: var(--space-md);
     width: 100%;
     display: flex;
     flex-direction: column;
-    gap: .5rem;
+    gap: var(--space-sm);
 }
 .pf-meta-row {
     display: flex;
@@ -859,34 +860,34 @@ const PROFILE_CSS: &str = r#"
 }
 .pf-meta-label {
     font-size: var(--fs-2xs);
-    font-family: monospace;
+    font-family: var(--mono);
     text-transform: uppercase;
     letter-spacing: .05em;
 }
 .pf-heading {
     font-size: 1.125rem;
     font-weight: 700;
-    font-family: monospace;
+    font-family: var(--mono);
     text-transform: uppercase;
     letter-spacing: .05em;
     color: var(--text-primary);
-    margin: 0 0 .25rem 0;
+    margin: 0 0 var(--space-xs) 0;
 }
 .pf-subheading {
     font-size: var(--fs-xs);
-    font-family: monospace;
+    font-family: var(--mono);
     margin: 0;
 }
 .pf-form-card {
-    padding: 1.5rem 2rem;
+    padding: var(--space-md) var(--space-md);
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: var(--space-md);
 }
 .pf-field {
     display: flex;
     flex-direction: column;
-    gap: .375rem;
+    gap: var(--space-xs);
 }
 .pf-label {
     font-size: var(--fs-xs);
@@ -894,16 +895,16 @@ const PROFILE_CSS: &str = r#"
     text-transform: uppercase;
     letter-spacing: .05em;
     color: var(--text-secondary);
-    font-family: monospace;
+    font-family: var(--mono);
 }
 .pf-input-row {
     display: flex;
-    gap: .5rem;
+    gap: var(--space-sm);
 }
 .pf-show-btn {
     font-size: var(--fs-2xs);
     font-weight: 600;
-    font-family: monospace;
+    font-family: var(--mono);
     letter-spacing: .05em;
     white-space: nowrap;
 }
@@ -911,35 +912,35 @@ const PROFILE_CSS: &str = r#"
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: .75rem;
-    padding: .75rem .875rem;
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-sm);
     border: 1px solid color-mix(in srgb, var(--pastel-yellow) 35%, transparent);
     background: color-mix(in srgb, var(--pastel-yellow) 8%, transparent);
     font-size: var(--fs-xs);
-    font-family: monospace;
+    font-family: var(--mono);
 }
 .pf-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: .875rem;
+    padding: var(--space-sm);
     border: 1px solid var(--border-app);
     background: color-mix(in srgb, var(--bg-app) 50%, transparent);
 }
 .pf-danger-card {
-    padding: 1.5rem 2rem;
+    padding: var(--space-md) var(--space-md);
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: var(--space-md);
     border-color: color-mix(in srgb, var(--pastel-red) 15%, transparent);
     background: color-mix(in srgb, var(--pastel-red) 3%, transparent);
 }
 .pf-danger-confirm {
-    padding: 1rem;
+    padding: var(--space-md);
     border: 1px solid color-mix(in srgb, var(--pastel-red) 20%, transparent);
     background: color-mix(in srgb, var(--pastel-red) 5%, transparent);
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: var(--space-md);
 }
 "#;

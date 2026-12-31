@@ -1,7 +1,9 @@
 //! Shared components. Each is owned by its file.
 
 pub mod admin;
-pub mod admin_drafts;
+pub mod admin_discounts;
+pub mod admin_games;
+pub mod admin_users;
 pub mod auth_layout;
 pub mod brand;
 pub mod footer;

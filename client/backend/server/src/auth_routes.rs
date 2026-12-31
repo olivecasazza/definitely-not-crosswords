@@ -194,7 +194,11 @@ pub async fn credentials(
     let has_password = account
         .as_ref()
         .is_some_and(|(_, _, stored, _)| stored.is_some());
-    let valid = verify_password(&password, Some(stored)) && has_password;
+    // scrypt is tens of milliseconds of CPU: keep it off the async workers.
+    let stored = stored.to_string();
+    let verified =
+        tokio::task::spawn_blocking(move || verify_password(&password, Some(&stored))).await;
+    let valid = verified.unwrap_or(false) && has_password;
     let Some((id, role, _, name)) = account.filter(|_| valid) else {
         rate_limit::login_by_account().record_failure(&email);
         rate_limit::login_by_ip().record_failure(&ip);

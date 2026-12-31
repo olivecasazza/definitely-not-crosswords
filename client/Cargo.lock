@@ -3914,8 +3914,8 @@ checksum = "d7b497d21a8b6fbb4b5a544f8fadb77e801a09ae0add9e411d31c6f89e3c1e90"
 
 [[package]]
 name = "panel-kit"
-version = "2.4.0"
-source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.4.0#8048aa2940a5536d09fb3e573fc5a279e0133a63"
+version = "2.5.1"
+source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.5.1#02e3b8d0113836e50c0e999ad9a6e23e7008e2ce"
 dependencies = [
  "dioxus",
  "gloo-storage",
@@ -3931,8 +3931,8 @@ dependencies = [
 
 [[package]]
 name = "panel-kit-core"
-version = "2.4.0"
-source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.4.0#8048aa2940a5536d09fb3e573fc5a279e0133a63"
+version = "2.5.1"
+source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.5.1#02e3b8d0113836e50c0e999ad9a6e23e7008e2ce"
 dependencies = [
  "serde",
  "serde_json",
@@ -3940,8 +3940,8 @@ dependencies = [
 
 [[package]]
 name = "panel-kit-grammar"
-version = "2.4.0"
-source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.4.0#8048aa2940a5536d09fb3e573fc5a279e0133a63"
+version = "2.5.1"
+source = "git+https://github.com/ocasazza/panel-kit.git?tag=v2.5.1#02e3b8d0113836e50c0e999ad9a6e23e7008e2ce"
 dependencies = [
  "panel-kit-core",
  "pest",

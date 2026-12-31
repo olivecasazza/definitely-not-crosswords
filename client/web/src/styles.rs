@@ -15,13 +15,7 @@
 // changes here, change it there too, or grep `BOOT CSS`.
 
 pub const DESIGN: &str = r#"
-@import url('https://fonts.googleapis.com/css2?family=Inconsolata:wght@400;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&display=swap');
-
 :root {
-  /* panel-kit's touch-target floor (its default is WCAG AA's 24px); every
-     panel-kit control that honours it (dock chips, table filters) meets the
-     app's 44px. */
-  --hit-min: 44px;
   --bg-app: #121212;
   --bg-card: #18181b;
   --bg-cell-empty: #09090b;
@@ -82,7 +76,6 @@ pub const DESIGN: &str = r#"
   --presence-4: #f0b8d0;
 
   /* App fonts. --mono is defined in the panel-kit remap block below. */
-  --font-sans: 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 
   /* Type scale (rem) + weights are numeric. The values are RENDERED px at the
      13px root panel-kit sets on <html> (see the 44px note on .pk-btn below:
@@ -94,13 +87,13 @@ pub const DESIGN: &str = r#"
      text below 12px, so every one of those sites was a WCAG-adjacent
      legibility failure before this change. Keep new work on these vars; do
      not re-introduce sub-12px literals. */
-  --fs-2xs: .85rem;
-  --fs-xs: .95rem;
-  --fs-sm: 1rem;
-  --fs-md: 1.08rem;
-  --fs-lg: 1.25rem;
-  --fs-xl: 1.5rem;
-  --fs-2xl: 2rem;
+  --fs-2xs: 11px;
+  --fs-xs: 11px;
+  --fs-sm: 13px;
+  --fs-md: 13px;
+  --fs-lg: 13px;
+  --fs-xl: 16px;
+  --fs-2xl: 20px;
 }
 /* Light palette. Two things it has to get right that a naive lightening misses.
 
@@ -215,6 +208,11 @@ pub const DESIGN: &str = r#"
   --color-inverse-background: var(--text-primary);
   --color-inverse-text: var(--bg-app);
   --color-focus-ring: var(--text-primary);
+  /* panel-kit's selection/active hue: latched toggles, active panel-head
+     actions, skeletons, spinners and tile drop targets. Unmapped, it kept
+     panel-kit's neon green — off-palette and ~1.6:1 on the light card. The
+     app accent reads in both themes: #feea99 on dark, #775600 on light. */
+  --color-highlight: var(--color-primary);
   /* Legacy shorts, still spelled by app components. */
   --bg: var(--color-background);
   --panel: var(--color-surface);
@@ -229,96 +227,43 @@ pub const DESIGN: &str = r#"
   --badge-fg: var(--text-primary);
   --badge-c: var(--text-secondary);
   --badge-info: var(--color-primary);
-  --mono: 'Inconsolata', ui-monospace, monospace;
+  /* The one non-colour token: panel-kit's default badge is a pill. */
+  --badge-radius: 0;
   /* These remain app design tokens for content sizing. Panel geometry is
      projected by the v1 core's Clamp; CSS no longer drives reducer minima. */
-  --panel-min-w: 340px;
-  --panel-min-h: 240px;
 }
 
 /* In tiling mode, cap panel height to the workspace so long content (e.g. the
    leaderboard) scrolls inside the panel body instead of growing the panel and
    pushing the page. Compact keeps its stacked, page-scrolling behavior. */
 .ws-root:not(.compact) .ws.tiling .panel { max-height: 100%; }
-
-/* The app deliberately layers its surface shadows after panel-kit. v1 owns
-   panel geometry, traffic-light chrome, and panel-body padding; these rules
-   only apply app theme shadows. The tooltip already uses `var(--panel)` in v1,
-   and this later rule replaces only its literal black shadow. */
-.panel { box-shadow: var(--shadow-panel); }
-.tip-overlay { color: var(--fg); box-shadow: var(--shadow-pop); }
+.tip-overlay { color: var(--fg); }
 
 * { box-sizing: border-box; }
 body {
   margin: 0;
   background-color: var(--bg-app);
   color: var(--text-primary);
-  font-family: var(--font-sans);
-  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
 }
 a { color: inherit; text-decoration: none; }
 
-::-webkit-scrollbar { width: 4px; height: 4px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border-app); border-radius: 0; }
-::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
 
 .app-card { background-color: var(--bg-card); border: 1px solid var(--border-app); border-radius: 0; }
-/* The border is the CONTROL BOUNDARY, not a card edge: WCAG 1.4.11 wants 3:1
-   against the surface behind it, and --border-app is 1.19:1 on the dark card
-   (3.20:1 light, which is why this read as a dark-only bug). --text-secondary is
-   6.9:1 dark / 7.2:1 light — the same token the boot card's .boot-btn uses, and
-   the one the light palette already picked over #71717a for the label. */
-/* panel-kit's Button (`.pk-btn`, also on button-styled links) at the house
-   target: 44px tall with the label centred (panel-kit ships an 11px, 1px-padded
-   control). 44px, not 2.75rem: panel-kit sets a 13px root, so rems undershoot.
-   Hover brightens to --text-primary (15:1 dark / 16.6:1 light). */
-.pk-btn { min-height: 44px; padding: .5rem .9rem; font-size: var(--fs-md);
-  display: inline-flex; align-items: center; justify-content: center; gap: .375rem;
-  color: var(--text-secondary); border-color: var(--text-secondary); text-decoration: none; }
+/* panel-kit's Button, input and select keep its size, padding and font; the app
+   sets only colours. --text-secondary is the control edge because WCAG 1.4.11
+   wants 3:1 and --border-app is 1.19:1 on the dark card. */
+.pk-btn { color: var(--text-secondary); border-color: var(--text-secondary); text-decoration: none; }
 .pk-btn:hover { color: var(--text-primary); border-color: var(--text-primary); background: var(--bg-card); }
-.pk-btn:disabled { opacity: .5; cursor: not-allowed; }
-/* The primary action: accent edge. (0,2,0) so hover cannot drop it. */
 .pk-btn.primary, .pk-btn.primary:hover { color: var(--text-primary); border-color: var(--color-primary); }
-/* The house ring: panel-kit's ring only applies inside a workspace. */
 .pk-btn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
-/* 44px, not 2.75rem: the boot card's .boot-btn measures 44.0px because it renders
-   BEFORE panel-kit exists, when the root is still 16px. panel-kit's
-   `body, html, #main` rule sets font-size:13px on <html>, so every rem in the app
-   resolves against 13px and 2.75rem is 35.75px here — the delta's arithmetic
-   assumed the pre-boot root. Measured in Chromium: 2.75rem -> 35.75px, 44px ->
-   44.0px. This is a house-atom change: every .pk-btn in the app grows, including
-   the header's theme toggle / Sign in / Sign out / Resume and the confirm modal. */
-/* 1.25rem = 16.25px at the 13px root — above 16px ON PURPOSE: iOS Safari
-   force-zooms the viewport when a focused input's text is under 16px, which
-   breaks the form layout exactly when the user tries to type. Buttons don't
-   zoom, so the 44px .pk-btn keeps --fs-md; only inputs pay this. */
-/* panel-kit's input and select primitives at the house size: the 16px+ font
-   (iOS zoom, above), the recessed fill, and panel-kit's own 2px focus ring. */
-.pk-input, .pk-select { background-color: var(--bg-cell-empty); color: var(--text-primary); border: 1px solid var(--border-app);
-  border-radius: 0; padding: .4rem .6rem; font-size: var(--fs-lg); min-height: 44px;
-  transition: border-color .15s ease; }
+.pk-input, .pk-select { background-color: var(--bg-cell-empty); color: var(--text-primary); border-color: var(--border-app); }
 .pk-input:focus, .pk-select:focus { border-color: var(--color-primary); }
-/* The UA placeholder measured 4.3:1 on --bg-cell-empty (#757575 on #09090b in
-   Chromium) — below the 4.5:1 text floor. --text-secondary is the dimmest
-   token that clears it in BOTH themes (6.91:1 dark / 5.65:1 on the recessed
-   light fill), so the placeholder gives up the conventional "dimmer than the
-   value" look: every auth field pairs it with a visible label, so the value
-   needs no placeholder-based disambiguation. `opacity: 1` stops the UA
-   applying its own extra fade on top of the token. */
+/* The UA placeholder measured 4.3:1 on --bg-cell-empty; this token clears the
+   4.5:1 text floor in both themes. */
 .pk-input::placeholder { color: var(--text-secondary); opacity: 1; }
-/* A <select> keeps the .pk-input box. panel-kit's .pk-select drops the UA
-   appearance (the platform's own popup-button chrome painted over the box)
-   and draws the chevron, which needs this room on the right. */
-select.pk-select { padding-right: 1.75rem; }
+.pk-btn.danger { color: var(--color-error); border-color: var(--color-error); }
+.pk-btn.danger:hover { color: var(--color-inverse-text); background: var(--color-error); border-color: var(--color-error); }
 
-/* ── Touch-target expansion (WCAG 2.5.5 / 2.5.8) ────────────────────────────
-   Some controls must stay VISUALLY small — a BETA chip, a ✕, a direction
-   tab — but every interactive control needs a real target. Stretching the
-   box would reflow the rows they sit in, so the target is expanded with a
-   transparent ::after instead: same pixel look, 44×44 (or 24×24 for
-   low-stakes links) of clickable area, zero layout cost. Requires
-   position:relative on the control (set here so no call site forgets). */
 .tap-44, .tap-24 { position: relative; }
 .tap-44::after, .tap-24::after {
   content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -326,43 +271,13 @@ select.pk-select { padding-right: 1.75rem; }
 .tap-44::after { width: max(100%, 44px); height: max(100%, 44px); }
 .tap-24::after { width: max(100%, 24px); height: max(100%, 24px); }
 
-/* ── Panel chrome: traffic lights ───────────────────────────────────────────
-   panel-kit ships the three dots as 12px circles with a 24px pointer target
-   and a 6px gap. The geometry is wrong twice over: the buttons sit 18px apart,
-   so each target overlaps its neighbour by 6px and the later sibling wins the
-   overlap — aiming at the blue dot's left half pressed minimise. And a 24px
-   target is 2px taller than the 22px header, so its bottom edge hangs over the
-   board and swallows board clicks.
-
-   Fixed by giving every light its own box, clamped to the header. The dots keep
-   their size and colour; they sit 24px apart instead of 18px, which is the
-   honest cost of targets that cannot overlap. Because the dot is centred in its
-   wider box, the first one started 6px further from the panel edge than
-   panel-kit puts it (15px instead of 9px), so the cluster is pulled back by half
-   the added width: the edge gap is upstream's again, and the dots stay evenly
-   spaced.
-
-   Focus was the other half. The only affordance panel-kit ships is a
-   zero-offset halo of the dot's own colour: decoration rather than a focus
-   indicator, and colour-only. Keyboard focus gets the app's ring; the halo
-   stays as hover feedback. */
-.panel-head .lights { gap: 0; margin-inline-start: calc((24px - 12px) / -2); }
-.panel-head .light { width: 24px; height: 22px; flex: 0 0 24px; }
-.panel-head .light::before { width: 100%; height: 100%; }
-.panel-head .light:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
-
-/* ── Post-mount render-error panel (PageErrorPanel, main.rs) ─────────────────
-   Atoms rather than five inline `style` attributes: the panel is the one place
-   that cannot be re-themed or reduced-motion-tuned without editing Rust, and an
-   inline style cannot be reached by a stylesheet rule at all. Composed from the
-   atoms above, so it re-themes with them. */
-.app-error-panel { margin: auto; max-width: 34rem; padding: 1.5rem; display: flex;
-  flex-direction: column; gap: .75rem; }
+.app-error-panel { margin: auto; max-width: 34rem; padding: var(--space-md); display: flex;
+  flex-direction: column; gap: var(--space-sm); }
 /* Nothing resets p/h1 margins in panel-kit or DESIGN (panel-kit.css zeroes only
    `body`), so the panel zeroes its own copy rows explicitly. */
 .app-error-panel p { margin: 0; }
 .app-error-title { margin: 0; font-size: 1.125rem; font-weight: 700; color: var(--color-error); }
-.app-error-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.app-error-actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; }
 .app-eyebrow { margin: 0; font-family: var(--mono, monospace); font-size: var(--fs-2xs);
   letter-spacing: .05em; text-transform: uppercase; }
 
@@ -392,15 +307,12 @@ select.pk-select { padding-right: 1.75rem; }
    478x1048 at y=41 (bottom 1089) on the canary's 1920x1080 viewport and
    overflowed it. Dropping the explicit row template lets each panel's own
    `grid-row` placement create implicit tracks that share the band actually on
-   screen, and `minmax(0, …)` keeps a long panel from growing the row back —
-   `.panel-body` scrolls instead (panel-kit.css). Columns stay inline:
-   `.app-main` is exactly the window wide, so those tracks are already right.
-   Left off `.compact`, where `.app-main` is `display: block` and the page —
-   not the grid — is meant to scroll. */
-.app-main .ws-root:not(.compact) .ws.tiling {
-  grid-template-rows: none !important;
-  grid-auto-rows: minmax(0, 1fr);
-}
+   screen. Without the inline rows panel-kit's own `grid-auto-rows` applies:
+   rows share the band and stop shrinking at `--tile-row-min`, past which the
+   workspace scrolls. Columns stay inline: `.app-main` is exactly the window
+   wide. Left off `.compact`, where `.app-main` is `display: block` and the page
+   — not the grid — is meant to scroll. */
+.app-main .ws-root:not(.compact) .ws.tiling { grid-template-rows: none !important; }
 
 @media (max-width: 760px) {
   body { overflow-y: auto; overflow-x: hidden; height: auto; }
@@ -410,10 +322,20 @@ select.pk-select { padding-right: 1.75rem; }
   /* let stacked panels expand and the page scroll, instead of an inner scroll */
   .ws-root.compact .ws,
   .ws-root.compact .ws.tiling { overflow: visible; height: auto; }
+  /* Stack mode is a page scroll, not one inner scroller per panel: drop the
+     tiling grid so panels size to their content. panel-kit only inlines grid
+     placement on the panels (never a height), which flex simply ignores. */
+  .ws-root.compact .ws.tiling { display: flex; flex-direction: column; }
+  .ws-root.compact .panel { height: auto; flex: none; }
+  .ws-root.compact .panel-body { overflow: visible; }
+  /* One long data table must not push the rest of the page off-screen. */
+  /* Stacked compact panels leave nothing minimized; panel-kit still renders
+     the dock band with its empty-state label. Hide it. */
+  .ws-root.compact .dock:has(.dock-empty) { display: none; }
 }
 
 /* ── Shared UI atoms (components/ui.rs) ─────────────────────────────────── */
-.stat-tile { display: flex; flex-direction: column; gap: .25rem; padding: .75rem .9rem; min-width: 0; }
+.stat-tile { display: flex; flex-direction: column; gap: var(--space-xs); padding: var(--space-sm) var(--space-sm); min-width: 0; }
 .stat-tile-label { font-family: var(--mono, monospace); font-size: var(--fs-2xs);
   text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
 .stat-tile-value { font-family: var(--mono, monospace); font-size: var(--fs-xl); font-weight: 700;
@@ -421,8 +343,8 @@ select.pk-select { padding-right: 1.75rem; }
 .stat-tile-sub { font-size: var(--fs-2xs); }
 
 /* Section switchers: a row of panel-kit Buttons (`pressed` marks the open one). */
-.section-tabs { display: flex; gap: .25rem; flex-wrap: wrap; }
-@media (max-width: 760px) { .section-tabs > .pk-btn { flex: 1 1 0; } }
+.section-tabs { display: flex; gap: var(--space-xs); flex-wrap: wrap; }
+@media (max-width: 760px) { .section-tabs > .pk-btn { flex: 1 1 auto; white-space: nowrap; padding-inline: var(--space-sm); } }
 
 .rank-badge { width: 2rem; height: 2rem; border: 1px solid; font-weight: 700;
   display: inline-flex; align-items: center; justify-content: center;
@@ -438,6 +360,13 @@ select.pk-select { padding-right: 1.75rem; }
 .square-pulse-cell { width: 6px; height: 6px; background: var(--text-secondary);
   animation: square-pulse 1.2s ease-in-out infinite; }
 @keyframes square-pulse { 0%, 100% { opacity: .15; } 50% { opacity: 1; } }
+/* Indeterminate loading bar under a loading message. */
+.load-bar { position: relative; overflow: hidden; width: min(240px, 100%); height: 3px;
+  margin: var(--space-sm) auto 0; background: var(--border-app); }
+.load-bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%;
+  background: var(--color-primary); animation: load-bar 1.1s ease-in-out infinite; }
+@keyframes load-bar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .load-bar::after { animation: none; width: 100%; opacity: .6; } }
 @media (prefers-reduced-motion: reduce) { .square-pulse-cell { animation: none; opacity: .6; } }
 
 /* ── Reduced motion ──────────────────────────────────────────────────────────
@@ -481,8 +410,7 @@ select.pk-select { padding-right: 1.75rem; }
   .site-header .navlink,
   .game-row,
   .games-continue-card,
-  .home-resume-card,
-  .home-daily-card,
+  .pk-select-card,
   .cg-rank-card,
   .cw-letter,
   .st-table-row,
@@ -492,8 +420,7 @@ select.pk-select { padding-right: 1.75rem; }
   /* Transforms that reflow surrounding content: keep the colour change,
      drop the scale. `transition: none` alone would make the 2% scale instant,
      which removes the motion but keeps the reflow on hover. */
-  .site-header .brand svg,
-  .pro-upgrade .upgrade-btn { transition: none !important; transform: none !important; }
+  .site-header .brand svg { transition: none !important; transform: none !important; }
 
   /* Infinite loops → static mid-opacity read. `.6` matches the
      .square-pulse-cell guard above. */
@@ -521,40 +448,22 @@ select.pk-select { padding-right: 1.75rem; }
 }
 
 /* ── Modal + drawer (components/ui.rs) ──────────────────────────────────── */
-.modal-scrim, .drawer-scrim {
+.modal-scrim {
   position: fixed; inset: 0; z-index: 200; background: var(--scrim);
   display: flex; align-items: center; justify-content: center;
 }
 .confirm-modal {
   border-color: var(--color-error); width: min(24rem, calc(100vw - 2rem));
-  padding: 1.1rem 1.25rem; display: flex; flex-direction: column; gap: .75rem;
+  padding: var(--space-md) var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm);
 }
 .confirm-modal-title { margin: 0; font-family: var(--mono, monospace); font-size: var(--fs-md);
   text-transform: uppercase; letter-spacing: .05em; }
 .confirm-modal-body { margin: 0; font-size: var(--fs-xs); line-height: 1.6; }
-.confirm-modal-actions { display: flex; justify-content: flex-end; gap: .5rem; }
-.confirm-modal-danger { color: var(--color-error); border-color: var(--color-error); }
-.confirm-modal-danger:hover { background: color-mix(in srgb, var(--color-error) 12%, transparent); }
-.drawer-scrim { justify-content: flex-end; align-items: stretch; }
-.drawer {
-  width: min(380px, 92vw); background: var(--bg-card);
-  border-left: 1px solid var(--border-app); display: flex; flex-direction: column;
-}
-.drawer-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: .6rem .9rem; border-bottom: 1px solid var(--border-app);
-}
-.drawer-title { font-family: var(--mono, monospace); font-size: var(--fs-xs); font-weight: 700;
-  text-transform: uppercase; letter-spacing: .06em; }
-.drawer-close { background: none; border: none; color: var(--text-secondary); cursor: pointer;
-  font-size: var(--fs-md); min-width: 44px; min-height: 44px; display: inline-flex;
-  align-items: center; justify-content: center; }
-.drawer-close:hover { color: var(--text-primary); }
-.drawer-body { padding: .9rem; overflow-y: auto; display: flex; flex-direction: column; gap: .75rem; }
+.confirm-modal-actions { display: flex; justify-content: flex-end; gap: var(--space-sm); }
 
 /* ── Toasts (components/ui.rs ToastHost) ────────────────────────────────── */
 .toast-host { position: fixed; top: 3.5rem; right: 1rem; z-index: 300;
-  display: flex; flex-direction: column; gap: .5rem; max-width: 22rem; pointer-events: none; }
+  display: flex; flex-direction: column; gap: var(--space-sm); max-width: 22rem; pointer-events: none; }
 .toast { pointer-events: auto; cursor: pointer; background: var(--bg-card);
   border: 1px solid var(--border-app);
   /* Severity is carried by the 1px left edge, not a 3px side-tab. A thick
@@ -563,7 +472,7 @@ select.pk-select { padding-right: 1.75rem; }
      toast stops shouting over the page it is reporting on. The colour is
      reinforced by the toast's own text so severity never rests on hue alone. */
   border-left: 1px solid var(--text-secondary);
-  padding: .6rem .9rem; font-family: var(--mono, monospace); font-size: var(--fs-xs); line-height: 1.5; }
+  padding: var(--space-sm) var(--space-sm); font-family: var(--mono, monospace); font-size: var(--fs-xs); line-height: 1.5; }
 .toast-error { border-left-color: var(--color-error); }
 .toast-success { border-left-color: var(--color-success); }
 .toast-warning { border-left-color: var(--color-warning); }
@@ -572,12 +481,12 @@ select.pk-select { padding-right: 1.75rem; }
 }
 
 /* Shared layout helpers used across pages (lazy stand-ins for Tailwind utils). */
-.container { max-width: 64rem; margin: 0 auto; padding: 1.5rem; }
-.row { display: flex; gap: .75rem; align-items: center; }
-.col { display: flex; flex-direction: column; gap: .75rem; }
+.container { max-width: 64rem; margin: 0 auto; padding: var(--space-md); }
+.row { display: flex; gap: var(--space-sm); align-items: center; }
+.col { display: flex; flex-direction: column; gap: var(--space-sm); }
 .muted { color: var(--text-secondary); }
 /* Centred loading / empty / error message, used by every list and detail panel. */
-.game-status { padding: 2.5rem 1.5rem; text-align: center; font-size: var(--fs-xs);
+.game-status { padding: var(--space-md) var(--space-md); text-align: center; font-size: var(--fs-xs);
   font-family: var(--mono, monospace); line-height: 1.6; }
 /* ── Play screen pre-board states (DEF-195, spec DEF-180) ───────────────────
    The play screen's first paint used to be a bare <p class="muted">, and its
@@ -593,9 +502,9 @@ select.pk-select { padding-right: 1.75rem; }
    half a header too low AND make the app shell's fixed height scroll — the
    .app-shell/.app-main flex pair (styles.rs:280-283) is the app's own #boot
    pattern, with the header subtracted. */
-.gp-status { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 1.5rem; }
-.gp-status-card { width: 100%; max-width: 26rem; padding: 1.25rem;
-  display: flex; flex-direction: column; gap: .75rem; }
+.gp-status { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: var(--space-md); }
+.gp-status-card { width: 100%; max-width: 26rem; padding: var(--space-md);
+  display: flex; flex-direction: column; gap: var(--space-sm); }
 /* The card border stays .app-card's --border-app (1.19:1 dark). That is the
    app-wide boundary, not a control: the card is a decorative box and the text
    inside carries the meaning. The controls inside (the .pk-btn recovery link)
@@ -614,7 +523,7 @@ select.pk-select { padding-right: 1.75rem; }
   /* A network failure carries a URL, so it wraps; without this the card is
      wider than the viewport at 360px. The boot card's .boot-err rule. */
   overflow-wrap: anywhere; }
-.gp-status-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.gp-status-actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; }
 /* Keyed off the ARIA state so the visual and the announced state cannot
    disagree: a `visibility: hidden` row keeps its box (which is the point — the
    space is reserved before the user ever needs it) but leaves the tab order,

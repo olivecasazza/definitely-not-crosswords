@@ -112,8 +112,12 @@ pub fn AppHeader() -> Element {
                     // Icon-only control: the glyph is the whole content, so
                     // without a name a screen reader announces "sun" or
                     // "moon" (or nothing) and never the action.
-                    aria_label: if light() { "Switch to light theme" } else { "Switch to dark theme" },
-                    title: if light() { "Switch to light theme" } else { "Switch to dark theme" },
+                        /* The glyph shows the mode you'd switch TO (☾ in
+                           light, ☀ in dark), so the label must name that
+                           target too — the old labels named the current
+                           mode and contradicted the icon. */
+                        aria_label: if light() { "Switch to dark theme" } else { "Switch to light theme" },
+                        title: if light() { "Switch to dark theme" } else { "Switch to light theme" },
                     on_press: move |_| {
                         let next = !light();
                         light.set(next);
@@ -162,21 +166,21 @@ const HEADER_CSS: &str = "
 .site-header {
   position: sticky; top: 0; z-index: 50;
   display: flex; align-items: center; justify-content: space-between;
-  padding: .35rem 1rem;
+  padding: var(--space-xs) var(--space-md);
   background: var(--bg); border-bottom: 1px solid var(--line);
   font-family: var(--mono); font-size: var(--fs-sm); letter-spacing: .01em;
 }
 .site-header .brand {
-  font-weight: 700; display: inline-flex; align-items: center; gap: .45rem;
+  font-weight: 700; display: inline-flex; align-items: center; gap: var(--space-xs);
   color: var(--fg);
 }
 .site-header .brand svg { transition: transform .2s ease; }
 .site-header .brand:hover svg { transform: scale(1.1); }
 .site-header .brand span { color: var(--dim); }
 .site-header .brand:hover span { color: var(--fg); }
-.site-header nav.row { gap: .5rem; }
+.site-header nav.row { gap: var(--space-sm); }
 .site-header .navlink {
-  color: var(--dim); padding: .5rem .5rem; min-height: 44px;
+  color: var(--dim); padding: var(--space-sm) var(--space-sm); min-height: 44px;
   display: inline-flex; align-items: center;
   /* 2px, not 1px: the reserved active underline (see .navlink-active below) is
      2px, and it is transparent-but-present on EVERY navlink so toggling the
@@ -188,25 +192,18 @@ const HEADER_CSS: &str = "
 }
 .site-header .navlink:hover { color: var(--fg); }
 .site-header .navlink-active { color: var(--fg); border-bottom-color: var(--pastel-yellow); }
-.site-header .navlink-user { display: inline-flex; align-items: center; gap: .4rem; }
+.site-header .navlink-user { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .resume-btn { white-space: nowrap; }
 .beta-wrap { position: relative; }
 /* Subtle warning text, not a boxed chip: the header's only boxed control is the
    one filled primary (Sign in / Resume). A yellow border + transparent bg made
    BETA the loudest thing in the strip; keep the hue as a quiet cue but drop
    the box so it reads like the nav links beside it. */
-.pk-btn.beta-chip {
-  font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 700;
-  letter-spacing: .08em; padding: .2rem .45rem; cursor: pointer;
-  background: transparent; color: var(--color-warning);
-  /* A <button> with no border falls back to the UA's 2px outset, which reads
-     as yet another boxed control. Reset it explicitly. */
-  border: none;
-}
+.pk-btn.beta-chip { background: transparent; color: var(--color-warning); border-color: transparent; }
 .beta-pop {
   position: absolute; top: calc(100% + .5rem); right: 0; z-index: 60;
-  width: 17rem; padding: .75rem .9rem; font-size: var(--fs-2xs);
-  display: flex; flex-direction: column; gap: .5rem;
+  width: 17rem; padding: var(--space-sm) var(--space-sm); font-size: var(--fs-2xs);
+  display: flex; flex-direction: column; gap: var(--space-sm);
 }
 .beta-pop p { margin: 0; line-height: 1.5; }
 .beta-pop a { text-decoration: underline; font-weight: 700; }
@@ -216,7 +213,7 @@ const HEADER_CSS: &str = "
    it alerts without adding a second boxed control. */
 .quota-chip {
   font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 700;
-  letter-spacing: .05em; padding: .25rem .35rem;
+  letter-spacing: .05em; padding: var(--space-xs) var(--space-xs);
   color: var(--text-secondary); text-decoration: none;
 }
 .quota-chip:hover { color: var(--text-primary); }

@@ -37,6 +37,7 @@ pub struct Placed {
     pub y: i32,
 }
 
+#[derive(Clone)]
 pub struct Params {
     pub width: i32,
     pub height: i32,
@@ -588,6 +589,10 @@ mod tests {
             clue_by_word: words
                 .iter()
                 .map(|w| (w.to_string(), w.to_lowercase()))
+                .collect(),
+            clue_candidates: words
+                .iter()
+                .map(|w| (w.to_string(), vec![w.to_lowercase()]))
                 .collect(),
             by_letter,
             by_length,

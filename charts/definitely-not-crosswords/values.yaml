@@ -238,6 +238,27 @@ database:
     existingSecret: ""
     existingSecretKey: "DATABASE_URL"
 
+# Clue writer and judge (aigw, an OpenAI-compatible gateway). The model writes
+# every clue and a strict judge rejects weak clues and basic answers; a failed
+# or unconvinced judge fails the job. Before deploying, create the Secret below
+# with a JUDGE_API_KEY gateway key, or the pods will not start.
+# With networkPolicy.enabled, egress is opened to the gateway's pods.
+judge:
+  enabled: true
+  baseUrl: "http://aigw-gw.apps.svc.cluster.local/v1"
+  model: "qwen4-coder"
+  # Model that writes the clues and theme answers. Empty: the judge model.
+  writerModel: ""
+  batchSize: 8
+  timeoutSecs: 300
+  existingSecret: "definitely-not-crosswords-judge"
+  # The gateway pods, for the network policy. port is the pod's port.
+  egress:
+    namespace: apps
+    labels:
+      gateway.envoyproxy.io/owning-gateway-name: aigw
+    port: 10080
+
 # Observability Configuration
 observability:
   otel:

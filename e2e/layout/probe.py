@@ -6,7 +6,7 @@ fixture.sql (or by hand: BASE_URL=http://localhost:3311 python3 probe.py).
 For each page x viewport width x theme it asserts:
 
   clipped-header  no table header label is cut off (scrollWidth > width);
-  small-target    every control is at least 44x44 CSS px;
+  small-target    every control is at least 24x24 CSS px, panel-kit's --hit-min;
   overlap         no two controls overlap;
   collapsed-table no table is under 100px tall (it collapsed in short tiles);
   boot            the app booted (no "Couldn't load the app" card) and the
@@ -33,7 +33,7 @@ PAGES = [
     ("/admin", ".pk-dt"),
 ]
 
-# Controls the 44px / overlap rules do not apply to, and why.
+# Controls the 24px / overlap rules do not apply to, and why.
 EXEMPT = [
     # panel-kit window chrome (minimise/maximise/close swatches, resize
     # grip): desktop pointer affordances, mirrored by keyboard shortcuts.
@@ -80,7 +80,7 @@ MEASURE = r"""
     .filter(e => vis(e) && shown(e) && !isExempt(e));
   for (const c of controls) {
     const r = c.getBoundingClientRect();
-    if (r.height < 43.5 || r.width < 43.5)
+    if (r.height < 23.5 || r.width < 23.5)
       out.push(['small-target', `${c.tagName.toLowerCase()}.${c.className} "${name(c)}" is ${Math.round(r.width)}x${Math.round(r.height)}`]);
   }
   for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {

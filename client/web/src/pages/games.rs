@@ -17,6 +17,7 @@ use crate::components::game_list::{
 };
 use crate::components::ui::{self, SectionTabs, StatTile};
 use crate::net;
+use crate::pages::game_new::{Silhouette, SilhouetteQ};
 use crate::store::{use_app_state, Severity};
 use crate::Route;
 
@@ -102,6 +103,38 @@ struct DailyGame {
     already_completed: bool,
     #[serde(default, rename = "activeGameId")]
     active_game_id: Option<String>,
+    /// `default` so an older server without the preview still parses.
+    #[serde(default)]
+    questions: Vec<SilhouetteQ>,
+    #[serde(default, rename = "sampleClues")]
+    sample_clues: Vec<SampleClue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct SampleClue {
+    number: i64,
+    direction: String,
+    text: String,
+}
+
+/// The puzzle's blank shape beside a few of its clues.
+fn daily_preview(d: &DailyGame) -> Element {
+    if d.questions.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "games-preview",
+            div { class: "games-preview-shape", Silhouette { questions: d.questions.clone() } }
+            ul { class: "games-preview-clues",
+                for c in &d.sample_clues {
+                    li { key: "{c.number}-{c.direction}", title: "{c.text}",
+                        b { "{c.number} {c.direction.to_lowercase()}" }
+                        " {c.text}"
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Daily CTA: an in-progress session wins (most actionable), then solved,
@@ -157,8 +190,9 @@ impl PanelKind for Panel {
 
 /// First-mount geometry, computed as viewport proportions like `home.rs` (a
 /// saved layout always wins; panel-kit re-scales floating panels on resize).
-/// The v1 compact projector forces one tiling column and preserves this Vec
-/// order: Continue → Featured → Library → Progress.
+/// The compact path stacks Continue → Featured → Library → Progress, in that
+/// order, from the explicit list below — the desktop vec is placed by its
+/// floating geometry, not by stack order.
 fn default_layout() -> Vec<PanelWin<Panel>> {
     let (vw, vh) = web_sys::window()
         .and_then(|w| {
@@ -170,10 +204,12 @@ fn default_layout() -> Vec<PanelWin<Panel>> {
         .unwrap_or((1440.0, 900.0));
     let vp = crate::workspace::current_viewport();
     if crate::workspace::is_compact(vp) {
-        return crate::workspace::compact_defaults(
+        return crate::workspace::stacked_defaults(&[
+            Panel::Continue,
+            Panel::Featured,
             Panel::Library,
-            &[Panel::Continue, Panel::Featured, Panel::Progress],
-        );
+            Panel::Progress,
+        ]);
     }
     const M: f64 = 16.0;
     const GAP: f64 = 16.0;
@@ -185,16 +221,19 @@ fn default_layout() -> Vec<PanelWin<Panel>> {
     let feat_h = (h - cont_h - GAP).max(200.0);
     let mut b = LayoutBuilder::new();
     vec![
-        b.at(Panel::Continue, M, M, side_w, cont_h),
-        b.at(Panel::Featured, M, M + cont_h + GAP, side_w, feat_h),
-        b.at(Panel::Library, M + side_w + GAP, M, lib_w, h),
+        b.at(Panel::Library, M + side_w + GAP, M, lib_w, h)
+            .with_tile(4, 4),
+        b.at(Panel::Featured, M, M + cont_h + GAP, side_w, feat_h)
+            .with_tile(2, 2),
         b.at(
             Panel::Progress,
             M + side_w + 2.0 * GAP + lib_w,
             M,
             prog_w,
             h,
-        ),
+        )
+        .with_tile(2, 4),
+        b.at(Panel::Continue, M, M, side_w, cont_h).with_tile(2, 2),
     ]
 }
 
@@ -515,7 +554,9 @@ fn signed_out(kind: Panel) -> Element {
     rsx! {
         div { class: "game-status muted",
             div { "{msg}" }
-            Link { to: Route::Login {}, class: "pk-btn", style: "margin-top: .75rem;", "Sign in" }
+            if kind == Panel::Library {
+                Link { to: Route::Login {}, class: "pk-btn", style: "margin-top: var(--space-sm);", "Sign in" }
+            }
         }
     }
 }
@@ -525,7 +566,7 @@ fn signed_out(kind: Panel) -> Element {
 /// play, and the copy says so instead of pretending otherwise.
 fn guest_featured(daily: &Option<DailyGame>) -> Element {
     let Some(d) = daily else {
-        return status("muted", "Loading…", true);
+        return status("muted", "Loading your games…", true);
     };
     if let Some(ag) = &d.active_game_id {
         return rsx! {
@@ -538,6 +579,7 @@ fn guest_featured(daily: &Option<DailyGame>) -> Element {
                 if d.clues > 0 {
                     p { class: "games-featured-meta", {plural(d.clues, "clue")} }
                 }
+                {daily_preview(d)}
                 Link { to: Route::GamePlay { id: ag.clone() }, class: "pk-btn primary games-featured-cta", "Watch →" }
                 p { class: "games-featured-meta", "Watching is free. Sign in to solve it with the team." }
             }
@@ -552,6 +594,7 @@ fn guest_featured(daily: &Option<DailyGame>) -> Element {
             if d.clues > 0 {
                 p { class: "games-featured-meta", {plural(d.clues, "clue")} }
             }
+            {daily_preview(d)}
             Link { to: Route::Login {}, class: "pk-btn primary games-featured-cta", "Sign in to solve →" }
         }
     }
@@ -621,9 +664,8 @@ pub fn Games() -> Element {
         write_query(filter(), search.read().trim());
     });
 
-    // "_v2": the panel set changed shape — don't let a persisted 3-panel
-    // layout fight the new defaults.
-    let ws = crate::workspace::use_panel_workspace("games_layout_v2", default_layout);
+    // "_v3": the default tile spans changed; a saved layout would keep the old ones.
+    let ws = crate::workspace::use_panel_workspace("games_layout_v4", default_layout);
     crate::store::sync_panel_mode(ws.snapshot);
 
     let body = move |kind: Panel, _max: bool| -> Element {
@@ -632,7 +674,7 @@ pub fn Games() -> Element {
         // genuine signed-out state. Collapsing both to None flashed a wrong
         // "Sign in" message on every load.
         match &*state.session.read() {
-            None => return status("muted", "Loading…", true),
+            None => return status("muted", "Checking your sign-in…", true),
             // The daily puzzle is public data (`game.getDaily` is
             // unauthenticated) and the play screen spectates without a
             // session, so the front door shows the real puzzle instead of a
@@ -754,7 +796,7 @@ pub fn Games() -> Element {
                 } else if fetch_err.is_some() {
                     (None, status("muted", "Couldn't load your games.", false))
                 } else {
-                    (None, status("muted", "Loading…", true))
+                    (None, status("muted", "Loading your games…", true))
                 };
 
                 rsx! {
@@ -808,6 +850,7 @@ pub fn Games() -> Element {
                             if d.clues > 0 {
                                 p { class: "games-featured-meta", {plural(d.clues, "clue")} }
                             }
+                            {daily_preview(&d)}
                             Link { to: dest, class: "pk-btn primary games-featured-cta", "{cta}" }
                         }
                     };
@@ -817,7 +860,7 @@ pub fn Games() -> Element {
                     return if fetch_err.is_some() {
                         rsx! {}
                     } else {
-                        status("muted", "Loading…", true)
+                        status("muted", "Loading new puzzles…", true)
                     };
                 };
                 let Some(g) = featured_of(items) else {
@@ -868,7 +911,7 @@ pub fn Games() -> Element {
                     let err = fetch_err;
                     return match err {
                         Some(msg) => error_status(&msg, move |_| games_res.restart()),
-                        None => status("muted", "Loading…", true),
+                        None => status("muted", "Loading your games…", true),
                     };
                 };
 
@@ -921,7 +964,7 @@ pub fn Games() -> Element {
                                     div { "No games match \"{q_raw}\"." }
                                     Button {
 
-                                        style: "margin-top: .75rem;",
+                                        style: "margin-top: var(--space-sm);",
                                         on_press: move |_| search.set(String::new()),
                                         "Clear"
                                     }
@@ -942,7 +985,7 @@ pub fn Games() -> Element {
                     return if fetch_err.is_some() {
                         rsx! {}
                     } else {
-                        status("muted", "Loading…", true)
+                        status("muted", "Loading your games…", true)
                     };
                 };
                 let mut solved = 0i64;
@@ -982,7 +1025,7 @@ pub fn Games() -> Element {
 
 /// Page-level classes for the four panels. Square corners throughout.
 const GAMES_CSS: &str = "
-.games-head { display: flex; align-items: center; gap: .5rem; padding: .75rem 1rem .5rem; }
+.games-head { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md) var(--space-sm); }
 .games-eyebrow { font-family: var(--mono, monospace); font-size: var(--fs-2xs); font-weight: 700;
   letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
 .games-link { margin-left: auto; background: none; border: none; cursor: pointer; padding: 0;
@@ -993,43 +1036,50 @@ const GAMES_CSS: &str = "
 .games-continue { height: 100%; display: flex; flex-direction: column;
   border-left: 2px solid var(--pastel-green); }
 .games-continue-cards { flex: 1 1 auto; overflow-y: auto; }
-.games-continue-card { display: flex; flex-direction: column; gap: .35rem;
-  padding: .875rem 1rem; min-height: 2.75rem; border-bottom: 1px solid var(--border-app);
+.games-continue-card { display: flex; flex-direction: column; gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md); min-height: 2.75rem; border-bottom: 1px solid var(--border-app);
   border-left: 2px solid transparent;
   transition: background-color .12s ease, border-color .12s ease; }
 .games-continue-card:hover, .games-continue-card:focus-visible { outline: none;
   background: var(--bg-cell-letter); border-left-color: var(--pastel-green); }
 .games-card-meta { font-family: var(--mono, monospace); font-size: var(--fs-2xs);
   color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.games-join { display: flex; gap: .5rem; padding: .75rem 1rem;
+.games-join { display: flex; gap: var(--space-sm); padding: var(--space-sm) var(--space-md);
   border-top: 1px solid var(--border-app); }
-.games-join .pk-input { flex: 1 1 auto; min-width: 0;
-  font-family: var(--mono, monospace); font-size: var(--fs-xs); }
-.games-join-err { margin: 0; padding: 0 1rem .75rem; font-size: var(--fs-2xs);
+.games-join .pk-input { flex: 1 1 auto; min-width: 0; }
+.games-join-err { margin: 0; padding: 0 var(--space-md) var(--space-sm); font-size: var(--fs-2xs);
   font-family: var(--mono, monospace); color: var(--color-error); }
 
-.games-featured { height: 100%; display: flex; flex-direction: column; gap: .5rem;
-  padding-bottom: 1rem; }
-.games-featured-title { margin: 0; padding: 0 1rem; font-family: var(--mono, monospace);
+.games-featured { height: 100%; display: flex; flex-direction: column; gap: var(--space-sm);
+  padding-bottom: var(--space-md); }
+.games-featured-title { margin: 0; padding: 0 var(--space-md); font-family: var(--mono, monospace);
   font-size: var(--fs-xl); font-weight: 800; letter-spacing: -.01em;
   color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; }
-.games-featured-meta { margin: 0; padding: 0 1rem; font-family: var(--mono, monospace);
+.games-featured-meta { margin: 0; padding: 0 var(--space-md); font-family: var(--mono, monospace);
   font-size: var(--fs-2xs); color: var(--text-secondary); }
-.games-featured-cta { margin: .5rem 1rem 0; padding: .75rem 1.25rem; font-weight: 700;
+.games-featured-title { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere; }
+.games-preview { display: flex; gap: var(--space-md); align-items: flex-start; padding: 0 var(--space-md); }
+.games-preview-shape { flex: 0 0 7rem; }
+.games-preview-clues { flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none;
+  font-size: var(--fs-2xs); color: var(--text-secondary); }
+.games-preview-clues li { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; margin-bottom: var(--space-xs); }
+.games-preview-clues b { color: var(--text-primary); }
+.games-featured-cta { margin: var(--space-sm) var(--space-md) 0; padding: var(--space-sm) var(--space-md); font-weight: 700;
   text-align: center; }
 
 .games-lib { display: flex; flex-direction: column; height: 100%; }
-.games-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
-  padding: .625rem .75rem; border-bottom: 1px solid var(--border-app);
+.games-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-sm); border-bottom: 1px solid var(--border-app);
   position: sticky; top: 0; background: var(--bg-card); z-index: 1; }
 .games-sort { width: auto; font-family: var(--mono, monospace); font-size: var(--fs-xs);
-  padding: .35rem .5rem; }
-.games-search { display: flex; align-items: center; gap: .5rem; margin-left: auto;
+  padding: var(--space-xs) var(--space-sm); }
+.games-search { display: flex; align-items: center; gap: var(--space-sm); margin-left: auto;
   flex: 1 1 12rem; max-width: 18rem; min-width: 0; }
-.games-search .pk-input { flex: 1 1 auto; min-width: 0;
-  font-family: var(--mono, monospace); font-size: var(--fs-xs); }
+.games-search .pk-input { flex: 1 1 auto; min-width: 0; }
 
-.games-progress { display: flex; flex-direction: column; gap: .75rem; padding: .75rem 1rem; }
+.games-progress { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); }
 .games-progress-foot { margin-left: 0; align-self: flex-start; }
 
 @media (max-width: 760px) {
@@ -1037,10 +1087,9 @@ const GAMES_CSS: &str = "
   .games-search { max-width: none; }
   /* 2.75rem is 35.75px at the 13px root — the lesson styles.rs records
      on .pk-btn applies here too: rems lie about targets. 44px, not rem. */
-  .games-continue-card { padding: 1rem; min-height: 44px; }
+  .games-continue-card { padding: var(--space-md); min-height: 44px; }
   .games-continue-card:hover { background: transparent; border-left-color: transparent; }
-  .games-join .pk-input { min-height: 44px; }
-  .games-featured-cta { padding: .875rem 1.25rem; }
+  .games-featured-cta { padding: var(--space-sm) var(--space-md); }
 }
 ";
 

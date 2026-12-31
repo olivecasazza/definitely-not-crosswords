@@ -489,13 +489,8 @@ async fn seed_games(pool: PgPool, count: usize) -> anyhow::Result<()> {
         .map(|i| {
             let topic = &available[i % available.len()];
             tracing::info!("seed {}/{count}: topic '{topic}'", i + 1);
-            // Curated themes are already title-cased; capitalise custom ones
-            // ("animals" -> "Animals") instead of "Generated: animals".
-            let mut c = topic.chars();
-            let title = match c.next() {
-                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                None => topic.to_string(),
-            };
+            // Curated themes are already title-cased; this capitalises custom ones.
+            let title = routers::generator::topic_title(topic);
             json!({ "params": { "topic": topic }, "title": title })
         })
         .collect();

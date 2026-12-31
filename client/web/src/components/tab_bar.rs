@@ -75,11 +75,14 @@ const TAB_BAR_CSS: &str = "
     background: var(--bg-card); border-top: 1px solid var(--border-app);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .tab-bar-spacer { display: block; height: calc(3.1rem + env(safe-area-inset-bottom)); }
+  /* The spacer reserves the fixed bar's real height: 44px min-height + the
+     1px border. panel-kit's 3.1rem is 40.3px at its 13px root — under the
+     bar, so the last rows of compact pages scrolled underneath it. */
+  .tab-bar-spacer { display: block; height: calc(46px + env(safe-area-inset-bottom)); }
   .tab-bar-tab {
     flex: 1 1 0; display: flex; flex-direction: column; align-items: center;
     justify-content: center;
-    gap: .15rem; padding: .45rem 0 .35rem; min-height: 44px;
+    gap: .15rem; padding: var(--space-xs) 0 var(--space-xs); min-height: 44px;
     font-family: var(--mono); font-size: var(--fs-2xs); text-transform: uppercase;
     letter-spacing: .05em; color: var(--text-secondary);
     border-top: 2px solid transparent;

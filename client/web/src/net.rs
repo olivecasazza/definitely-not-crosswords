@@ -66,7 +66,10 @@ fn status_error(status: u16) -> Option<String> {
 pub fn trpc_err_msg(e: String) -> String {
     if let Ok(v) = serde_json::from_str::<Value>(&e) {
         if let Some(msg) = v.get("message").and_then(|m| m.as_str()) {
-            return msg.to_string();
+            return match msg {
+                "UNAUTHORIZED" => "You need to sign in to do that.".into(),
+                _ => msg.to_string(),
+            };
         }
     }
     e
@@ -628,8 +631,12 @@ async fn supervise(
         report(&mut conn, &mut on_state, state);
         reported = Some(state);
 
+        let mut sent = false;
         let outcome = {
-            let mut on_live = || report(&mut conn, &mut on_state, ConnectionState::Live);
+            let mut on_live = || {
+                sent = true;
+                report(&mut conn, &mut on_state, ConnectionState::Live)
+            };
             // No deadline here on purpose: `attempt_once` returns only when the
             // socket dies, and a live subscription is legitimately quiet for
             // minutes. The bounded phase is its handshake, inside.
@@ -643,6 +650,17 @@ async fn supervise(
             )
             .await
         };
+
+        // Subscribing to a generation *starts* one: sending it again after a
+        // drop would run (and bill) a second job. The first keeps running.
+        if sent && proc == "generator.runGeneration" && !matches!(outcome, Attempt::Cancelled) {
+            on_data(serde_json::json!({
+                "type": "failed",
+                "disconnected": true,
+                "error": "Connection lost. The puzzle may still be generating; check back in a moment.",
+            }));
+            return;
+        }
 
         match outcome {
             Attempt::Cancelled => {

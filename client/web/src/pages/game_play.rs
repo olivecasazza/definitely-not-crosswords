@@ -519,7 +519,7 @@ fn board_panel_height(board_width: f64, viewport_height: f64, margin: f64) -> f6
 
 fn default_layout() -> Vec<panel_kit::PanelWin<PanelId>> {
     if crate::workspace::is_compact_now() {
-        return crate::workspace::compact_defaults(PanelId::Board, &[PanelId::Clues]);
+        return crate::workspace::stacked_defaults(&[PanelId::Board, PanelId::Clues]);
     }
     let (vw, vh) = viewport();
     const M: f64 = 16.0; // workspace margin / inter-panel gap
@@ -530,14 +530,15 @@ fn default_layout() -> Vec<panel_kit::PanelWin<PanelId>> {
     let board_h = board_panel_height(left_w, vh, M);
     let mut b = panel_kit::LayoutBuilder::new();
     vec![
-        b.at(PanelId::Board, M, M, left_w, board_h),
+        b.at(PanelId::Board, M, M, left_w, board_h).with_tile(4, 1),
         b.at(
             PanelId::Clues,
             2.0 * M + left_w,
             M,
             (vw - left_w - 3.0 * M).max(360.0),
             vh - 2.0 * M,
-        ),
+        )
+        .with_tile(4, 1),
     ]
 }
 
@@ -1915,7 +1916,7 @@ fn use_workspace_local() -> crate::workspace::PanelWorkspace<PanelId> {
     // layout carries geometry for a panel that no longer exists — and now that
     // the `Clue` variant is gone its saved layout won't deserialize at all, so
     // the old key would silently fall back to defaults on every load anyway.
-    crate::workspace::use_panel_workspace("crossword_game_play_v3", default_layout)
+    crate::workspace::use_panel_workspace("crossword_game_play_v5", default_layout)
 }
 
 // ---------------------------------------------------------------------------
@@ -2394,9 +2395,8 @@ fn render_clues(
                         let is_sel = selected == Some(key);
                         // `slots` is the live in-progress word and only ever belongs to
                         // the selected clue. Empty means the selection has not been
-                        // wired up yet, so render the editor's absence — the bubbles
-                        // above it render either way, which is what keeps the clue
-                        // list in agreement with the board after a wrong guess.
+                        // wired up yet: keep the preview boxes, which is what keeps
+                        // the clue list in agreement with the board after a wrong guess.
                         let editing = is_sel && !slots.is_empty();
                         let mut sq = select_question.clone();
                         let row_cls = if is_sel { "cw-clue-row cw-clue-row-sel" } else { "cw-clue-row" };
@@ -2407,7 +2407,11 @@ fn render_clues(
                                 div { class: "cw-clue-badge", "{m.question.number}" }
                                 div { class: "cw-clue-body",
                                     div { class: "cw-clue-row-text", "{m.question.question_text}" }
-                                    { render_bubbles(&m, key, selected, slots) }
+                                    // The editor's inputs show the same letters, so the
+                                    // preview boxes would only repeat them.
+                                    if !editing {
+                                        { render_bubbles(&m, key, selected, slots) }
+                                    }
                                     if editing {
                                         {
                                             let unselect_a = unselect.clone();
@@ -2481,12 +2485,12 @@ fn render_clues(
                                                             "ESC to clear"
                                                         }
                                                         Button {
-                                                            class: "pk-btn cw-btn-cancel",
+
                                                             on_press: unselect_b,
                                                             "Cancel"
                                                         }
                                                         Button {
-                                                            class: "pk-btn cw-btn-guess",
+                                                            class: "pk-btn primary",
                                                             on_press: move |_| submit(),
                                                             "Guess"
                                                         }
@@ -2741,7 +2745,7 @@ fn render_join_overlay(
                         "You're watching live. Join to start filling the grid with everyone else."
                     }
                     Button {
-                        class: "pk-btn cw-btn-guess",
+                        class: "pk-btn primary",
                         disabled: joining,
                         on_press: move |e| join_game(e),
                         if joining { "Joining…" } else { "Join game" }
@@ -2773,15 +2777,15 @@ fn js_now_iso() -> String {
 const GAME_CSS: &str = r#"
 .cw-board-wrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 0; box-sizing: border-box; }
 .cw-board-col { display: flex; flex-direction: column; height: 100%; width: 100%; }
-.cw-board-area { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 4px; box-sizing: border-box; container-type: size; }
-.cw-players { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--border-app); }
+.cw-board-area { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: var(--space-xs); box-sizing: border-box; container-type: size; }
+.cw-players { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; padding: var(--space-sm) var(--space-sm); border-bottom: 1px solid var(--border-app); }
 /* The roster's status in words — takes its own row (flex-basis 100%) above the
    chips so "who is actually here" is answered before anything goes wrong. */
-.cw-roster-line { flex-basis: 100%; font-family: var(--font-sans); font-size: var(--fs-2xs);
+.cw-roster-line { flex-basis: 100%; font-family: var(--mono); font-size: var(--fs-2xs);
   font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
-.cw-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border-app); border-bottom-width: 2px; font-size: var(--fs-xs); font-family: var(--font-sans); color: var(--text-primary); background: var(--bg-card); }
+.cw-chip { display: inline-flex; align-items: center; gap: var(--space-xs); padding: 3px var(--space-sm); border: 1px solid var(--border-app); border-bottom-width: 2px; font-size: var(--fs-xs); font-family: var(--mono); color: var(--text-primary); background: var(--bg-card); }
 .cw-chip-clue { font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
-.cw-invite-btn { margin-left: auto; padding: 4px 12px; position: relative; font-family: var(--font-sans); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border: 1px solid var(--border-app); background: transparent; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
+.cw-invite-btn { margin-left: auto; padding: var(--space-xs) var(--space-sm); position: relative; font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border: 1px solid var(--border-app); background: transparent; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
 .cw-invite-btn:hover { color: var(--text-primary); border-color: var(--border-hover); }
 /* The co-op socket's status pill (DEF-175 §5). Rendered in the roster bar, which
    is the co-op surface: always visible, already carrying per-player live state,
@@ -2795,12 +2799,12 @@ const GAME_CSS: &str = r#"
    earlier version of this comment named the theme-stable --fill-*/--fill-ink
    pair the selection fills use, and someone "correcting" the code to match it
    would have shipped --fill-ink, which is 2.65:1 in light mode. */
-.cw-conn-pill { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; padding: 3px 10px; font-family: var(--font-sans); font-size: var(--fs-2xs); font-weight: 600; line-height: 1.4; border: 1px solid; animation: cw-conn-breathe 2.4s ease-in-out infinite; }
+.cw-conn-pill { display: inline-flex; align-items: center; gap: var(--space-xs); margin-left: var(--space-xs); padding: 3px var(--space-sm); font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 600; line-height: 1.4; border: 1px solid; animation: cw-conn-breathe 2.4s ease-in-out infinite; }
 @keyframes cw-conn-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
 .cw-conn-warn { background: var(--color-warning); color: var(--contrast-ink); border-color: var(--pastel-yellow); }
 .cw-conn-error { background: var(--color-error); color: var(--contrast-ink); border-color: var(--pastel-red); }
 .cw-conn-attempt { font-variant-numeric: tabular-nums; opacity: .85; }
-.cw-conn-retry { margin-left: 2px; padding: 1px 8px; font: inherit; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; background: transparent; color: inherit; border: 1px solid currentColor; cursor: pointer; }
+.cw-conn-retry { margin-left: 2px; padding: 1px var(--space-sm); font: inherit; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; background: transparent; color: inherit; border: 1px solid currentColor; cursor: pointer; }
 .cw-conn-retry:hover { background: color-mix(in srgb, var(--contrast-ink) 14%, transparent); }
 /* A last-known position, not a live one: the socket is reconnecting. Dimmed
    rather than dropped, so a network blip does not read as "everyone left".
@@ -2811,7 +2815,7 @@ const GAME_CSS: &str = r#"
    to 3.94:1 on --bg-cell-letter, both under AA in light mode. Only the
    non-text decoration is dimmed now; the classes stay as state hooks for e2e. */
 .cw-join-overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: var(--scrim); backdrop-filter: blur(2px); }
-.cw-join-card { display: flex; flex-direction: column; gap: 12px; max-width: 22rem; padding: 24px 28px; text-align: center; background: var(--bg-card); border: 1px solid var(--border-app); }
+.cw-join-card { display: flex; flex-direction: column; gap: var(--space-sm); max-width: 22rem; padding: var(--space-md) var(--space-md); text-align: center; background: var(--bg-card); border: 1px solid var(--border-app); }
 .cw-join-card h3 { margin: 0; font-size: 15px; color: var(--text-primary); }
 .cw-join-card p { margin: 0; font-size: 12px; }
 .cw-join-card .error { font-size: var(--fs-2xs); font-family: var(--mono); }
@@ -2954,12 +2958,12 @@ const GAME_CSS: &str = r#"
    load-bearing now that the editor lives inside the list — the Across/Down tab
    shows the list's filter, not the selected word's direction, and a board cell
    click can select the other one. */
-.cw-clue-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cw-dir-badge { font-family: var(--font-sans); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.1em; padding: 2px 6px; border-radius: 0; border: 1px solid; }
+.cw-clue-meta { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.cw-dir-badge { font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.1em; padding: 2px var(--space-xs); border-radius: 0; border: 1px solid; }
 .cw-dir-across { background: color-mix(in srgb, var(--pastel-yellow) 10%, transparent); color: var(--pastel-yellow); border-color: color-mix(in srgb, var(--pastel-yellow) 20%, transparent); }
 .cw-dir-down { background: color-mix(in srgb, var(--pastel-green) 10%, transparent); color: var(--pastel-green); border-color: color-mix(in srgb, var(--pastel-green) 20%, transparent); }
-.cw-clue-editor { display: flex; flex-direction: column; gap: 10px; }
-.cw-letters { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 4px 0; }
+.cw-clue-editor { display: flex; flex-direction: column; gap: var(--space-sm); }
+.cw-letters { display: flex; flex-wrap: wrap; gap: var(--space-sm); justify-content: center; padding: var(--space-xs) 0; }
 .cw-letter-input { width: 40px; height: 40px; text-align: center; font-size: 18px; font-weight: 700; text-transform: uppercase; border-radius: 0; border: 1px solid var(--border-app); background: var(--bg-card); color: var(--text-primary); }
 .cw-letter-input:hover { border-color: var(--border-hover); }
 /* Focus ring, not a glow: the old `0 0 12px` bloom only reads as light against
@@ -2967,44 +2971,41 @@ const GAME_CSS: &str = r#"
    A hard 2px ring at higher alpha is crisper and carries the same signal in
    both themes, and squares off with the input instead of feathering. */
 .cw-input-focused { border-color: var(--pastel-yellow); box-shadow: 0 0 0 2px color-mix(in srgb, var(--pastel-yellow) 35%, transparent); }
-.cw-clue-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
-.cw-btn-cancel { font-family: var(--font-sans); padding: 8px 16px; font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; border-radius: 0; border: 1px solid var(--border-app); background: var(--bg-card); color: var(--text-secondary); cursor: pointer; min-height: 44px; }
-.cw-btn-cancel:hover { color: var(--text-primary); border-color: var(--border-hover); }
-.cw-btn-guess { font-family: var(--font-sans); padding: 8px 20px; font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; border-radius: 0; border: 1px solid var(--pastel-yellow); background: var(--pastel-yellow); color: var(--contrast-ink); cursor: pointer; min-height: 44px; }
+.cw-clue-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-sm); }
 
-.cw-clues { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+.cw-clues { display: flex; flex-direction: column; gap: var(--space-sm); height: 100%; }
 /* The head's padding is deliberately ABOVE-heavier: the h2 sits in a flex row
    beside the tabs, and the detector reads a heading with more space below it
    than above as bound to the block beneath it. 12px above vs 2px below (plus
    the panel's own top inset) keeps it reading as the panel's title. */
-.cw-clues-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-app); padding: 12px 0 2px; gap: .5rem; }
+.cw-clues-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border-app); padding: var(--space-sm) 0 2px; gap: var(--space-sm); }
 .cw-clues-head h2 { font-size: 14px; color: var(--text-secondary); margin: 0; }
 /* Write feedback (saving / saved-with-verdict / not-saved + Retry). The
    severity colour is the same pastel pair the cells use, and the text says
    the state outright, so the line never rests on hue alone. */
-.cw-head-right { display: flex; align-items: center; gap: .5rem; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
-.cw-sync { font-family: var(--font-sans); font-size: var(--fs-2xs); font-weight: 600;
+.cw-head-right { display: flex; align-items: center; gap: var(--space-sm); margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+.cw-sync { font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 600;
   text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary);
-  display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
+  display: inline-flex; align-items: center; gap: var(--space-xs); white-space: nowrap; }
 .cw-sync-saved { color: var(--pastel-green); }
 .cw-sync-failed { color: var(--pastel-red); }
-.cw-sync-retry { font-family: var(--font-sans); font-size: var(--fs-2xs); font-weight: 700;
+.cw-sync-retry { font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 700;
   text-transform: uppercase; letter-spacing: .05em; color: var(--pastel-red);
   background: transparent; border: 1px solid var(--pastel-red); border-radius: 0;
-  padding: .125rem .375rem; cursor: pointer; position: relative; }
+  padding: .125rem var(--space-xs); cursor: pointer; position: relative; }
 .cw-sync-retry:hover { color: var(--text-primary); border-color: var(--text-primary); }
 /* How-to-play disclosure. Sits at the bottom of the panel, below the
    scrolling list, so it is always reachable without scrolling to the end. */
-.cw-help { border-top: 1px solid var(--border-app); padding-top: 6px; }
-.cw-help summary { font-family: var(--font-sans); font-size: var(--fs-2xs); font-weight: 700;
+.cw-help { border-top: 1px solid var(--border-app); padding-top: var(--space-xs); }
+.cw-help summary { font-family: var(--mono); font-size: var(--fs-2xs); font-weight: 700;
   text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary);
   cursor: pointer; padding: .125rem 0; }
 .cw-help summary:hover { color: var(--text-primary); }
-.cw-help-body { display: flex; flex-direction: column; gap: .5rem; padding: .25rem 0 .125rem;
+.cw-help-body { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-xs) 0 .125rem;
   font-size: var(--fs-xs); line-height: 1.5; color: var(--text-secondary); }
 .cw-help-body p { margin: 0; max-width: 42ch; }
-.cw-help-legend { display: flex; flex-wrap: wrap; gap: .25rem .875rem; }
-.cw-legend-item { display: inline-flex; align-items: center; gap: .3rem; }
+.cw-help-legend { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); }
+.cw-legend-item { display: inline-flex; align-items: center; gap: var(--space-xs); }
 /* The swatch reuses the exact state channel it names — border colour for the
    outline states, solid ring for live presence, dashed for stale — so the
    legend key and the board read as the same system. */
@@ -3015,8 +3016,8 @@ const GAME_CSS: &str = r#"
 .cw-legend-right::before { border-color: var(--pastel-green); }
 .cw-legend-live::before { border-color: var(--presence-2); border-radius: 50%; }
 .cw-legend-stale::before { border-color: var(--presence-2); border-radius: 50%; border-style: dashed; }
-.cw-tabs { display: flex; gap: 4px; }
-.cw-tab { font-family: var(--font-sans); padding: 4px 12px; font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; border-radius: 0; border: 1px solid var(--border-app); background: transparent; color: var(--text-secondary); cursor: pointer; position: relative; }
+.cw-tabs { display: flex; gap: var(--space-xs); }
+.cw-tab { font-family: var(--mono); padding: var(--space-xs) var(--space-sm); font-size: var(--fs-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; border-radius: 0; border: 1px solid var(--border-app); background: transparent; color: var(--text-secondary); cursor: pointer; position: relative; }
 .cw-tab::after, .cw-invite-btn::after, .cw-link-btn::after, .cw-sync-retry::after {
   content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: max(100%, 44px); height: max(100%, 44px); }
@@ -3025,16 +3026,18 @@ const GAME_CSS: &str = r#"
    the other tab, so the filled one has to be the lighter of the pair in both
    themes — with --pastel-* it became the darkest chip on a pale panel. Fill and
    ink come from the theme-stable tokens, the border still carries the hue. */
-.cw-tab-active-across { background: var(--fill-yellow); color: var(--fill-ink); border-color: var(--pastel-yellow); font-weight: 700; }
-.cw-tab-active-down { background: var(--fill-green); color: var(--fill-ink); border-color: var(--pastel-green); font-weight: 700; }
-.cw-clue-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
-.cw-clue-row { display: flex; gap: 10px; padding: 10px; border-radius: 0; border: 1px solid var(--border-app); cursor: pointer; }
+/* Three classes of specificity: panel-kit recolours [aria-pressed] buttons and
+   .pk-btn:hover replaces the fill, either of which hides the label. */
+.cw-tab.cw-tab-active-across[aria-pressed="true"] { background: var(--fill-yellow); color: var(--fill-ink); border-color: var(--pastel-yellow); font-weight: 700; }
+.cw-tab.cw-tab-active-down[aria-pressed="true"] { background: var(--fill-green); color: var(--fill-ink); border-color: var(--pastel-green); font-weight: 700; }
+.cw-clue-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-sm); padding-right: var(--space-xs); }
+.cw-clue-row { display: flex; gap: var(--space-sm); padding: var(--space-sm); border-radius: 0; border: 1px solid var(--border-app); cursor: pointer; }
 .cw-clue-row:hover { border-color: var(--border-hover); }
 .cw-clue-row-sel { background: color-mix(in srgb, var(--pastel-yellow) 4%, transparent); border-color: color-mix(in srgb, var(--pastel-yellow) 40%, transparent); }
 .cw-clue-badge { width: 28px; height: 28px; flex-shrink: 0; border-radius: 0; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: var(--fs-md); background: var(--bg-cell-empty); color: var(--text-secondary); border: 1px solid var(--border-app); }
-.cw-clue-body { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.cw-clue-body { display: flex; flex-direction: column; gap: var(--space-sm); width: 100%; }
 .cw-clue-row-text { font-size: 13px; color: var(--text-secondary); line-height: 1.4; }
-.cw-bubbles { display: flex; flex-wrap: wrap; gap: 4px; }
+.cw-bubbles { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
 .cw-bubble { width: 20px; height: 20px; border-radius: 0; display: flex; align-items: center; justify-content: center; font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; }
 .cw-bubble-empty { background: var(--bg-cell-empty); border: 1px solid var(--border-app); opacity: 0.3; }
 .cw-bubble.cw-placeholder { background: var(--bg-cell-letter); color: var(--text-primary); border: 1px solid var(--pastel-yellow); }

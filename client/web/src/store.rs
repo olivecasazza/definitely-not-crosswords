@@ -202,8 +202,9 @@ pub fn provide_app_state() -> AppState {
         let mut session = state.session;
         let mut sub = state.sub;
         let mut config = state.config;
+        // Config and session are independent: two tasks, so neither waits on
+        // the other's round trip.
         spawn_local(async move {
-            // Config drives feature flags (banner, dev bypass) — fetch it first.
             match fetch_config().await {
                 Ok(c) => config.set(Some(c)),
                 Err(_) => {
@@ -214,6 +215,8 @@ pub fn provide_app_state() -> AppState {
                     );
                 }
             }
+        });
+        spawn_local(async move {
             let user = match fetch_session().await {
                 Ok(user) => user,
                 Err(_) => {
@@ -226,17 +229,22 @@ pub fn provide_app_state() -> AppState {
             };
             let signed_in = user.is_some();
             session.set(Some(user));
-            // Only hit the authed /api/subscription endpoint when signed in —
-            // otherwise it 401s and clutters the console.
+            // Only hit the authed procedures when signed in — otherwise they
+            // 401 and clutter the console.
             if signed_in {
-                match fetch_sub().await {
-                    Ok(s) => sub.set(Some(s)),
-                    Err(_) => {
-                        state.toast(Severity::Warning, "Couldn't load your subscription status.")
-                    }
-                }
                 let mut active_game = state.active_game;
-                active_game.set(fetch_active_game().await);
+                futures::join!(
+                    async move {
+                        match fetch_sub().await {
+                            Ok(s) => sub.set(Some(s)),
+                            Err(_) => state.toast(
+                                Severity::Warning,
+                                "Couldn't load your subscription status.",
+                            ),
+                        }
+                    },
+                    async move { active_game.set(fetch_active_game().await) },
+                );
             }
         });
     });
@@ -374,11 +382,12 @@ async fn fetch_session() -> Result<Option<User>, String> {
 }
 
 async fn fetch_sub() -> Result<SubStatus, String> {
-    let resp = gloo_net::http::Request::get("/api/subscription")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    resp.json().await.map_err(|e| e.to_string())
+    // There is no REST `/api/subscription` route — the SPA fallback answers it
+    // with index.html, which fails to parse and raised the "Couldn't load your
+    // subscription status" warning on every signed-in page load. Status lives
+    // behind the tRPC gateway (`routers/subscription.rs::subscription.getStatus`),
+    // whose payload matches SubStatus; profile.rs already reads it this way.
+    crate::net::query_as("subscription.getStatus", None).await
 }
 
 async fn fetch_config() -> Result<AppConfig, String> {

@@ -135,7 +135,7 @@ pub fn VerifyEmail() -> Element {
 
             match state.read().clone() {
                 VerifyState::Verifying => rsx! {
-                    div { style: "display: flex; flex-direction: column; align-items: center; gap: 1.5rem; padding: 1rem 0;",
+                    div { style: "display: flex; flex-direction: column; align-items: center; gap: var(--space-md); padding: var(--space-md) 0;",
                         SquarePulse {}
                         p {
                             class: "muted auth-note",
@@ -145,7 +145,7 @@ pub fn VerifyEmail() -> Element {
                     }
                 },
                 VerifyState::Success => rsx! {
-                    div { style: "display: flex; flex-direction: column; align-items: center; gap: 1.5rem; text-align: center;",
+                    div { style: "display: flex; flex-direction: column; align-items: center; gap: var(--space-md); text-align: center;",
                         // Success icon square
                         div {
                             style: "
@@ -190,7 +190,7 @@ pub fn VerifyEmail() -> Element {
                     }
                 },
                 VerifyState::Error(msg) => rsx! {
-                    div { style: "display: flex; flex-direction: column; align-items: center; gap: 1.5rem;",
+                    div { style: "display: flex; flex-direction: column; align-items: center; gap: var(--space-md);",
                         // Error icon square
                         div {
                             style: "

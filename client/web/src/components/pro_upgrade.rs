@@ -14,14 +14,14 @@ const CSS: &str = r#"
 .pro-upgrade {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: var(--space-md);
   height: 100%;
 }
 .pro-upgrade .plan-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: .875rem;
+  padding: var(--space-sm);
   border: 1px solid var(--border-app);
   background: color-mix(in srgb, var(--bg-app) 50%, transparent);
 }
@@ -39,11 +39,21 @@ const CSS: &str = r#"
 .pro-upgrade .plan-name.is-pro {
   color: var(--pastel-green);
 }
+/* The CTA keeps its own solid fill — it is the only loud element on the card
+   and .pk-btn.primary is an accent edge, not a fill, app-wide. What stays is
+   the fill identity plus the deviations the house .pk-btn does not supply:
+   full width, top alignment inside the column, the roomier padding, the
+   uppercase letterspaced face. Gone: the duplicated flex/centering/font-size/
+   cursor/transition declarations the house rule already provides, and the
+   2% hover scale — it reflowed nothing but the button box, and reduced-motion
+   had to fight it (styles.rs). The hover pair keeps the fill: the generic
+   .pk-btn:hover would swap background to --color-text and label to
+   --text-primary, inverting the CTA under the pointer. */
 .pro-upgrade .upgrade-btn {
   width: 100%;
-  padding: .75rem 1rem;
+  align-self: flex-start;
+  padding: var(--space-sm) var(--space-md);
   font-weight: 600;
-  font-size: var(--fs-md);
   letter-spacing: .08em;
   text-transform: uppercase;
   /* Solid, not the old two-stop gradient: the label is --contrast-ink, and
@@ -53,16 +63,10 @@ const CSS: &str = r#"
   background: var(--pastel-yellow);
   color: var(--contrast-ink);
   border: none;
-  cursor: pointer;
-  transition: transform .15s ease, opacity .15s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .5rem;
 }
-.pro-upgrade .upgrade-btn:hover { transform: scale(1.02); }
-.pro-upgrade .upgrade-btn:active { transform: scale(0.98); }
-.pro-upgrade .upgrade-btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+.pro-upgrade .upgrade-btn:hover,
+.pro-upgrade .upgrade-btn:active { background: var(--pastel-yellow); color: var(--contrast-ink); }
+.pro-upgrade .upgrade-btn:disabled { opacity: .5; cursor: not-allowed; }
 @keyframes pu-spin { to { transform: rotate(360deg); } }
 .pro-upgrade .spin-ring {
   display: inline-block;
@@ -216,7 +220,7 @@ pub fn ProUpgrade() -> Element {
                 }
                 if !checkout_error.read().is_empty() {
                     p { class: "error",
-                        style: "margin: 0; font-size: var(--fs-xs); font-family: var(--mono); padding-left: .25rem;",
+                        style: "margin: 0; font-size: var(--fs-xs); font-family: var(--mono); padding-left: var(--space-xs);",
                         "{checkout_error}"
                     }
                 }

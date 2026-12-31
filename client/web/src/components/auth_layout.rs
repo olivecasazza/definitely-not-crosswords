@@ -13,50 +13,51 @@ use dioxus::prelude::*;
 /// time). Layout + the shared field/label/error/button rules.
 const AUTH_CSS: &str = r#"
 .auth-shell { flex: 1 1 auto; min-height: 100%; overflow-y: auto;
-  display: flex; align-items: center; justify-content: center; padding: 2rem 1rem; }
+  display: flex; align-items: center; justify-content: center; padding: var(--space-md) var(--space-md); }
 .auth-frame { display: flex; flex-direction: row; align-items: center; justify-content: center;
-  gap: 3rem; width: 100%; max-width: 60rem; margin: 0 auto; }
+  gap: var(--space-md); width: 100%; max-width: 60rem; margin: 0 auto; }
 .auth-brand-pc { flex: 1 1 0; min-width: 0; }
 .auth-brand-mobile { display: none; }
 .auth-wordmark { font-family: var(--mono, monospace); font-size: var(--fs-sm); font-weight: 800;
   color: var(--text-primary); }
-.auth-card { width: 24rem; max-width: 100%; flex: 0 0 auto; padding: 1.5rem;
-  display: flex; flex-direction: column; gap: 1.25rem; }
+.auth-card { width: 24rem; max-width: 100%; flex: 0 0 auto; padding: var(--space-md);
+  display: flex; flex-direction: column; gap: var(--space-md); }
 .auth-card-solo { width: 26rem; }
 .auth-eyebrow { font-family: var(--mono, monospace); font-size: var(--fs-2xs); font-weight: 700;
   text-transform: uppercase; letter-spacing: .12em; color: var(--text-secondary); margin: 0; }
 
-.auth-form { display: flex; flex-direction: column; gap: 1rem; }
-.auth-group { display: flex; flex-direction: column; gap: .375rem; }
+.auth-form { display: flex; flex-direction: column; gap: var(--space-md); }
+.auth-group { display: flex; flex-direction: column; gap: var(--space-xs); }
 .auth-label { font-size: var(--fs-xs); font-family: var(--mono, monospace); font-weight: 700;
   text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
-.auth-field { width: 100%; padding: .625rem .75rem; font-size: var(--fs-lg); min-height: 44px; }
-.auth-submit { width: 100%; padding: .75rem 1rem; font-weight: 600; font-size: var(--fs-md);
-  text-transform: uppercase; letter-spacing: .05em; min-height: 44px; }
+.auth-field { width: 100%; }
+/* panel-kit supplies the button; the
+   auth card only makes it full width. */
+.auth-submit { width: 100%; }
 .auth-hint { font-size: var(--fs-xs); font-family: var(--mono, monospace); margin: 0; }
 .auth-note { font-size: var(--fs-xs); font-family: var(--mono, monospace); margin: 0; }
 /* 3%, not 6%: the text is --pastel-red, and at 6% the tint lifts the
    background enough to read 4.45:1 against it in light mode — under AA on the
    surface that reports why a sign-in failed. The border keeps 20%; it is
    non-text and only has to carry the boundary. */
-.auth-banner { font-size: var(--fs-xs); font-family: var(--mono, monospace); padding: .75rem;
+.auth-banner { font-size: var(--fs-xs); font-family: var(--mono, monospace); padding: var(--space-sm);
   border: 1px solid color-mix(in srgb, var(--pastel-red) 20%, transparent);
   background: color-mix(in srgb, var(--pastel-red) 3%, transparent); }
 .auth-banner-ok { border-color: color-mix(in srgb, var(--pastel-green) 20%, transparent);
   background: color-mix(in srgb, var(--pastel-green) 3%, transparent); }
 .auth-link { font-size: var(--fs-xs); font-family: var(--mono, monospace); text-align: center;
   text-decoration: underline; min-height: 44px; display: flex; align-items: center; justify-content: center; }
-.auth-divider { display: flex; align-items: center; gap: .75rem;
+.auth-divider { display: flex; align-items: center; gap: var(--space-sm);
   font-size: var(--fs-xs); font-family: var(--mono, monospace); }
 .auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px;
   background: var(--border-app); }
-.auth-foot { padding-top: 1.25rem; border-top: 1px solid var(--border-app); text-align: center; }
+.auth-foot { padding-top: var(--space-md); border-top: 1px solid var(--border-app); text-align: center; }
 
 @media (max-width: 760px) {
-  .auth-shell { padding: 1.5rem 1rem; align-items: flex-start; }
-  .auth-frame { flex-direction: column; gap: 1.25rem; }
+  .auth-shell { padding: var(--space-md) var(--space-md); align-items: flex-start; }
+  .auth-frame { flex-direction: column; gap: var(--space-md); }
   .auth-brand-pc { display: none; }
-  .auth-brand-mobile { display: flex; align-items: center; justify-content: center; gap: .625rem; }
+  .auth-brand-mobile { display: flex; align-items: center; justify-content: center; gap: var(--space-sm); }
   .auth-card, .auth-card-solo { width: 100%; }
 }
 "#;

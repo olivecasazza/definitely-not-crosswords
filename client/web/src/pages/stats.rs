@@ -438,14 +438,16 @@ impl PanelKind for Panel {
 }
 
 fn default_layout() -> Vec<PanelWin<Panel>> {
+    // The wide table takes the left half beside the two long lists; the
+    // comparison stacks under it.
     crate::workspace::grid_defaults(
         &[
-            Panel::Leaderboard,
-            Panel::Career,
-            Panel::Teams,
-            Panel::Compare,
+            (Panel::Leaderboard, 4, 3),
+            (Panel::Career, 2, 5),
+            (Panel::Teams, 2, 5),
+            (Panel::Compare, 4, 2),
         ],
-        3,
+        2,
         16.0,
         16.0,
     )
@@ -539,7 +541,8 @@ pub fn Stats() -> Element {
         Some(net::query_as::<Vec<MyInvite>>("team.myInvites", None).await)
     });
 
-    let ws = crate::workspace::use_panel_workspace("stats_layout", default_layout);
+    // "_v2": the default tile spans changed; a saved layout would keep the old ones.
+    let ws = crate::workspace::use_panel_workspace("stats_layout_v3", default_layout);
     crate::store::sync_panel_mode(ws.snapshot);
 
     let body = move |kind: Panel, _max: bool| -> Element {
@@ -547,17 +550,17 @@ pub fn Stats() -> Element {
             Panel::Leaderboard => {
                 let current_email = state.user().and_then(|u| u.email);
                 rsx! {
-                    div { style: "display: flex; flex-direction: column; gap: 1.5rem; height: 100%; overflow-y: auto;",
+                    div { style: "display: flex; flex-direction: column; gap: var(--space-md); height: 100%; overflow-y: auto;",
                         match &*leaderboard_res.read_unchecked() {
-                            None => rsx! { div { class: "muted st-loading", "Fetching rankings..." } },
-                            Some(Err(e)) => rsx! { div { class: "error", style: "padding: 1rem; font-size: var(--fs-xs); font-family: monospace;", "{e}" } },
+                            None => status("muted", "Fetching rankings…", true),
+                            Some(Err(e)) => rsx! { div { class: "error", style: "padding: var(--space-md); font-size: var(--fs-xs); font-family: var(--mono);", "{e}" } },
                             Some(Ok(entries)) if entries.is_empty() => rsx! {
-                                div { class: "app-card", style: "padding: 3rem; text-align: center; font-size: var(--fs-xs); color: var(--text-secondary);",
+                                div { class: "app-card", style: "padding: var(--space-md); text-align: center; font-size: var(--fs-xs); color: var(--text-secondary);",
                                     "No completed games or player statistics available yet."
                                 }
                             },
                             Some(Ok(entries)) => rsx! {
-                                div { style: "display: flex; flex-direction: column; gap: 1rem;",
+                                div { style: "display: flex; flex-direction: column; gap: var(--space-md);",
                                     // Top 3 podium
                                     if entries.len() >= 1 {
                                         div { class: "st-podium",
@@ -597,13 +600,13 @@ pub fn Stats() -> Element {
                 }
             }
             Panel::Career => rsx! {
-                div { style: "display: flex; flex-direction: column; gap: 1.5rem; height: 100%; overflow-y: auto;",
+                div { style: "display: flex; flex-direction: column; gap: var(--space-md); height: 100%; overflow-y: auto;",
                     match &*career_res.read_unchecked() {
-                        None => rsx! { div { class: "muted st-loading", "Compiling career file..." } },
+                        None => status("muted", "Compiling career file…", true),
                         Some(None) => rsx! { div { class: "muted st-loading", "Sign in to view career stats." } },
-                        Some(Some(Err(e))) => rsx! { div { class: "error", style: "padding: 1rem; font-size: var(--fs-xs); font-family: monospace;", "{e}" } },
+                        Some(Some(Err(e))) => rsx! { div { class: "error", style: "padding: var(--space-md); font-size: var(--fs-xs); font-family: var(--mono);", "{e}" } },
                         Some(Some(Ok(stats))) if stats.games_played == 0 => rsx! {
-                            div { class: "app-card", style: "padding: 3rem; text-align: center; font-size: var(--fs-xs); color: var(--text-secondary); display: flex; flex-direction: column; align-items: center; gap: 1rem;",
+                            div { class: "app-card", style: "padding: var(--space-md); text-align: center; font-size: var(--fs-xs); color: var(--text-secondary); display: flex; flex-direction: column; align-items: center; gap: var(--space-md);",
                                 span { "No games played yet on this profile." }
                                 Link { to: Route::Games {}, class: "pk-btn", style: "font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--pastel-yellow);", "Launch a Game" }
                             }
@@ -615,20 +618,20 @@ pub fn Stats() -> Element {
                 }
             },
             Panel::Compare => rsx! {
-                div { style: "display: flex; flex-direction: column; gap: 1.5rem; height: 100%; overflow-y: auto;",
+                div { style: "display: flex; flex-direction: column; gap: var(--space-md); height: 100%; overflow-y: auto;",
 
                     // Selector
-                    div { class: "app-card", style: "padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;",
+                    div { class: "app-card", style: "padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-md);",
                         div { style: "display: flex; flex-direction: column;",
-                            span { style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; font-family: monospace;", "Select Opponent" }
+                            span { style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; font-family: var(--mono);", "Select Opponent" }
                             span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; margin-top: .125rem;", "Compare your career performance side-by-side" }
                         }
                         select {
                             class: "pk-select",
-                            style: "padding: .5rem 1.75rem .5rem .75rem; font-size: var(--fs-md); font-family: monospace; text-transform: uppercase; font-weight: 700; max-width: 20rem;",
+                            style: "padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-sm); font-size: var(--fs-md); font-family: var(--mono); text-transform: uppercase; font-weight: 700; max-width: 20rem;",
                             value: "{selected_opponent_id}",
                             onchange: move |e| selected_opponent_id.clone().set(e.value()),
-                            option { value: "", disabled: true, "-- CHOOSE PLAYER --" }
+                            option { value: "", disabled: true, selected: selected_opponent_id().is_empty(), "-- CHOOSE PLAYER --" }
                             match &*players_res.read_unchecked() {
                                 Some(Ok(players)) => rsx! {
                                     for p in players {
@@ -647,45 +650,45 @@ pub fn Stats() -> Element {
                     }
 
                     if selected_opponent_id.read().is_empty() {
-                        div { class: "app-card", style: "padding: 3rem; text-align: center; font-size: var(--fs-xs); color: var(--text-secondary);",
+                        div { class: "app-card", style: "padding: var(--space-md); text-align: center; font-size: var(--fs-xs); color: var(--text-secondary);",
                             "Select another player from the dropdown to unlock head-to-head comparison records."
                         }
                     } else {
                         match &*h2h_res.read_unchecked() {
-                            None => rsx! { div { class: "muted st-loading", "Computing combat records..." } },
+                            None => status("muted", "Computing combat records…", true),
                             Some(None) => rsx! {},
                             Some(Some(Err(e))) => rsx! {
-                                div { class: "error", style: "padding: 1rem; font-size: var(--fs-xs); font-family: monospace;", "{e}" }
+                                div { class: "error", style: "padding: var(--space-md); font-size: var(--fs-xs); font-family: var(--mono);", "{e}" }
                             },
                             Some(Some(Ok(h2h))) => rsx! {
-                                div { style: "display: flex; flex-direction: column; gap: 2rem;",
+                                div { style: "display: flex; flex-direction: column; gap: var(--space-md);",
 
                                     // Record banner
-                                    div { class: "app-card", style: "padding: 1.5rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: .75rem; border-color: color-mix(in srgb, var(--pastel-yellow) 20%, transparent);",
+                                    div { class: "app-card", style: "padding: var(--space-md); text-align: center; display: flex; flex-direction: column; align-items: center; gap: var(--space-sm); border-color: color-mix(in srgb, var(--pastel-yellow) 20%, transparent);",
                                         h3 { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .1em; font-weight: 700; margin: 0;", "CO-OP MATCH RECORD" }
-                                        div { style: "display: flex; align-items: center; gap: 1rem; font-size: 1.5rem; font-weight: 900;",
+                                        div { style: "display: flex; align-items: center; gap: var(--space-md); font-size: 1.5rem; font-weight: 900;",
                                             span { style: "color: var(--pastel-green);", "{h2h.record.wins} W" }
                                             span { class: "muted", style: "font-size: 1rem; font-weight: 400; opacity: .3;", "—" }
                                             span { style: "color: var(--pastel-red);", "{h2h.record.losses} L" }
                                             span { class: "muted", style: "font-size: 1rem; font-weight: 400; opacity: .3;", "—" }
                                             span { class: "muted", "{h2h.record.ties} T" }
                                         }
-                                        span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .05em; border-top: 1px solid var(--border-app); padding-top: .625rem; width: 100%; max-width: 20rem;",
+                                        span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .05em; border-top: 1px solid var(--border-app); padding-top: var(--space-sm); width: 100%; max-width: 20rem;",
                                             "Total Shared Matches: "
                                             span { style: "color: var(--text-primary); font-weight: 700;", "{h2h.games_played}" }
                                         }
                                     }
 
                                     // Stat comparison
-                                    div { style: "display: flex; flex-direction: column; gap: 1rem;",
+                                    div { style: "display: flex; flex-direction: column; gap: var(--space-md);",
                                         span { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;", "Stat Comparison" }
-                                        div { class: "app-card", style: "padding: 1.5rem; display: flex; flex-direction: column; gap: 1.5rem; font-family: monospace; font-size: var(--fs-xs);",
+                                        div { class: "app-card", style: "padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-md); font-family: var(--mono); font-size: var(--fs-xs);",
 
                                             // Total score
                                             div { class: "st-stat-row",
                                                 div { style: "display: flex; justify-content: space-between; font-weight: 700;",
                                                     span { style: "text-transform: uppercase;", "Total Shared Score" }
-                                                    span { style: "display: flex; gap: 1rem;",
+                                                    span { style: "display: flex; gap: var(--space-md);",
                                                         span { style: "color: var(--text-primary);", "You: {h2h.scores.user_total}" }
                                                         span { class: "muted", "Them: {h2h.scores.opponent_total}" }
                                                     }
@@ -708,7 +711,7 @@ pub fn Stats() -> Element {
                                             div { class: "st-stat-row",
                                                 div { style: "display: flex; justify-content: space-between; font-weight: 700;",
                                                     span { style: "text-transform: uppercase;", "Average Match Score" }
-                                                    span { style: "display: flex; gap: 1rem;",
+                                                    span { style: "display: flex; gap: var(--space-md);",
                                                         span { style: "color: var(--text-primary);", "You: {h2h.scores.user_avg}" }
                                                         span { class: "muted", "Them: {h2h.scores.opponent_avg}" }
                                                     }
@@ -728,7 +731,7 @@ pub fn Stats() -> Element {
                                             div { class: "st-stat-row",
                                                 div { style: "display: flex; justify-content: space-between; font-weight: 700;",
                                                     span { style: "text-transform: uppercase;", "Shared Guess Accuracy" }
-                                                    span { style: "display: flex; gap: 1rem;",
+                                                    span { style: "display: flex; gap: var(--space-md);",
                                                         span { style: "color: var(--pastel-green);", "You: {h2h.accuracy.user}%" }
                                                         span { class: "muted", "Them: {h2h.accuracy.opponent}%" }
                                                     }
@@ -747,15 +750,15 @@ pub fn Stats() -> Element {
                                     }
 
                                     // Match log
-                                    div { style: "display: flex; flex-direction: column; gap: 1rem;",
+                                    div { style: "display: flex; flex-direction: column; gap: var(--space-md);",
                                         span { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;", "Combat Match Log" }
 
                                         if h2h.matches.is_empty() {
-                                            div { class: "app-card", style: "padding: 2rem; text-align: center; font-size: var(--fs-xs); color: var(--text-secondary);",
+                                            div { class: "app-card", style: "padding: var(--space-md); text-align: center; font-size: var(--fs-xs); color: var(--text-secondary);",
                                                 "You haven't played any co-op crossword games with this player yet."
                                             }
                                         } else {
-                                            div { style: "display: flex; flex-direction: column; gap: .75rem;",
+                                            div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                                                 for m in h2h.matches.iter() {
                                                     {
                                                         let outcome_color = match m.result.as_str() {
@@ -764,12 +767,12 @@ pub fn Stats() -> Element {
                                                             _ => "color: var(--text-secondary);",
                                                         };
                                                         rsx! {
-                                                            div { class: "app-card", style: "padding: 1rem 1.25rem; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; font-family: monospace;",
+                                                            div { class: "app-card", style: "padding: var(--space-md) var(--space-md); display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; font-family: var(--mono);",
                                                                 div { style: "display: flex; flex-direction: column; min-width: 0;",
                                                                     span { style: "font-size: var(--fs-sm); font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", "{m.title}" }
-                                                                    span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .05em; margin-top: .25rem;", "Played on {format_date(&m.created_at)}" }
+                                                                    span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .05em; margin-top: var(--space-xs);", "Played on {format_date(&m.created_at)}" }
                                                                 }
-                                                                div { style: "display: flex; align-items: center; gap: 1.5rem; flex-shrink: 0;",
+                                                                div { style: "display: flex; align-items: center; gap: var(--space-md); flex-shrink: 0;",
                                                                     div { style: "display: flex; flex-direction: column;",
                                                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "Match Scores" }
                                                                         span { style: "font-size: var(--fs-xs); font-weight: 700; color: var(--text-primary);",
@@ -787,7 +790,7 @@ pub fn Stats() -> Element {
                                                                     Link {
                                                                         to: Route::GameCompleted { id: m.game_id.clone() },
                                                                         class: "pk-btn",
-                                                                        style: "font-size: var(--fs-md); padding: .25rem .625rem; text-transform: uppercase; font-weight: 700;",
+                                                                        style: "font-size: var(--fs-md); padding: var(--space-xs) var(--space-sm); text-transform: uppercase; font-weight: 700;",
                                                                         "Stats"
                                                                     }
                                                                 }
@@ -817,26 +820,26 @@ pub fn Stats() -> Element {
                         _ => Default::default(),
                     };
                 rsx! {
-                    div { style: "display: flex; flex-direction: column; gap: 1.5rem; height: 100%; overflow-y: auto;",
+                    div { style: "display: flex; flex-direction: column; gap: var(--space-md); height: 100%; overflow-y: auto;",
 
                         // Create a team (anyone; size is Pro-tiered)
-                        div { style: "display: flex; flex-direction: column; gap: .6rem;",
+                        div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                             span { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;", "Create a Team" }
                             if !signed_in {
                                 p { class: "muted", style: "font-size: var(--fs-xs); margin: 0;", "Sign in to create or join teams." }
                             } else {
-                                div { style: "display: flex; gap: .5rem; align-items: center; flex-wrap: wrap;",
+                                div { style: "display: flex; gap: var(--space-sm); align-items: center; flex-wrap: wrap;",
                                     input {
-                                        class: "pk-input", style: "flex: 1; min-width: 8rem; padding: .5rem .75rem; font-size: var(--fs-md);",
+                                        class: "pk-input", style: "flex: 1; min-width: 8rem; padding: var(--space-sm) var(--space-sm); font-size: var(--fs-md);",
                                         placeholder: "Team name", value: "{team_name}",
                                         oninput: move |e| team_name.set(e.value()),
                                     }
-                                    label { class: "muted", style: "font-size: var(--fs-2xs); display: flex; align-items: center; gap: .3rem; text-transform: uppercase; white-space: nowrap;",
+                                    label { class: "muted", style: "font-size: var(--fs-2xs); display: flex; align-items: center; gap: var(--space-xs); text-transform: uppercase; white-space: nowrap;",
                                         input { r#type: "checkbox", checked: "{team_private}", onchange: move |e| team_private.set(e.checked()) }
                                         "Private"
                                     }
                                     Button {
-                                        class: "pk-btn primary", style: "font-size: var(--fs-md);",
+                                        class: "pk-btn primary",
                                         on_press: move |_| {
                                             let name = team_name.peek().clone();
                                             if name.trim().len() < 2 {
@@ -866,13 +869,13 @@ pub fn Stats() -> Element {
                         if signed_in {
                             match &*my_invites_res.read_unchecked() {
                                 Some(Some(Err(e))) => rsx! {
-                                    div { style: "display: flex; flex-direction: column; gap: .5rem;",
+                                    div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                                         span { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;", "Invitations" }
                                         {error_status(&trpc_err(e), move |_| my_invites_res.restart())}
                                     }
                                 },
                                 Some(Some(Ok(invites))) if !invites.is_empty() => rsx! {
-                                    div { style: "display: flex; flex-direction: column; gap: .5rem;",
+                                    div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                                         span { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;", "Invitations" }
                                         for inv in invites.clone() {
                                             {
@@ -880,14 +883,14 @@ pub fn Stats() -> Element {
                                                 let iid_d = inv.id.clone();
                                                 let tname = inv.team_name.clone();
                                                 rsx! {
-                                                    div { class: "app-card", style: "padding: .6rem .9rem; display: flex; align-items: center; justify-content: space-between; gap: .5rem;",
+                                                    div { class: "app-card", style: "padding: var(--space-sm) var(--space-sm); display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm);",
                                                         div { style: "display: flex; flex-direction: column;",
                                                             span { style: "font-weight: 700; font-size: var(--fs-sm);", "{inv.team_name}" }
                                                             span { class: "muted", style: "font-size: var(--fs-2xs);", "invited by {inv.invited_by}" }
                                                         }
-                                                        div { style: "display: flex; gap: .4rem;",
+                                                        div { style: "display: flex; gap: var(--space-xs);",
                                                             Button {
-                                                                class: "pk-btn primary", style: "font-size: var(--fs-md);",
+                                                                class: "pk-btn primary",
                                                                 on_press: move |_| {
                                                                     let id = iid_a.clone();
                                                                     let nm = tname.clone();
@@ -901,7 +904,6 @@ pub fn Stats() -> Element {
                                                                 "Accept"
                                                             }
                                                             Button {
-                                                                 style: "font-size: var(--fs-md);",
                                                                 on_press: move |_| {
                                                                     let id = iid_d.clone();
                                                                     spawn_local(async move {
@@ -928,13 +930,13 @@ pub fn Stats() -> Element {
                         if signed_in {
                             match &*my_teams_res.read_unchecked() {
                                 Some(Some(Err(e))) => rsx! {
-                                    div { style: "display: flex; flex-direction: column; gap: .5rem;",
+                                    div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                                         span { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;", "My Teams" }
                                         {error_status(&trpc_err(e), move |_| my_teams_res.restart())}
                                     }
                                 },
                                 Some(Some(Ok(teams))) if !teams.is_empty() => rsx! {
-                                    div { style: "display: flex; flex-direction: column; gap: .5rem;",
+                                    div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                                         span { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;", "My Teams" }
                                         for t in teams.clone() {
                                             {
@@ -949,16 +951,15 @@ pub fn Stats() -> Element {
                                                 let full = t.member_count >= t.max_size;
                                                 let cur_input = invite_inputs.read().get(&t.id).cloned().unwrap_or_default();
                                                 rsx! {
-                                                    div { class: "app-card", style: "padding: .6rem .9rem; display: flex; flex-direction: column; gap: .5rem;",
-                                                        div { style: "display: flex; align-items: center; justify-content: space-between; gap: .5rem;",
+                                                    div { class: "app-card", style: "padding: var(--space-sm) var(--space-sm); display: flex; flex-direction: column; gap: var(--space-sm);",
+                                                        div { style: "display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm);",
                                                             div { style: "display: flex; flex-direction: column;",
                                                                 span { style: "font-weight: 700; font-size: var(--fs-sm);", "{t.name}" }
                                                                 span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "{t.member_count}/{t.max_size} · {vis}{owner_tag}" }
                                                             }
-                                                            div { style: "display: flex; gap: .4rem;",
+                                                            div { style: "display: flex; gap: var(--space-xs);",
                                                                 if t.is_owner {
                                                                     Button {
-                                                                         style: "font-size: var(--fs-md);",
                                                                         on_press: move |_| {
                                                                             let id = tid_vis.clone();
                                                                             spawn_local(async move {
@@ -972,7 +973,6 @@ pub fn Stats() -> Element {
                                                                     }
                                                                 }
                                                                 Button {
-                                                                     style: "font-size: var(--fs-md);",
                                                                     on_press: move |_| {
                                                                         let id = tid.clone();
                                                                         let nm = tname.clone();
@@ -988,14 +988,13 @@ pub fn Stats() -> Element {
                                                             }
                                                         }
                                                         if !full {
-                                                            div { style: "display: flex; gap: .4rem;",
+                                                            div { style: "display: flex; gap: var(--space-xs);",
                                                                 input {
-                                                                    class: "pk-input", style: "flex: 1; padding: .35rem .6rem; font-size: var(--fs-md);",
+                                                                    class: "pk-input", style: "flex: 1; padding: var(--space-xs) var(--space-sm); font-size: var(--fs-md);",
                                                                     placeholder: "invite by username or email", value: "{cur_input}",
                                                                     oninput: move |e| { invite_inputs.write().insert(tid_input.clone(), e.value()); },
                                                                 }
                                                                 Button {
-                                                                     style: "font-size: var(--fs-md);",
                                                                     on_press: move |_| {
                                                                         let id = tid_inv.clone();
                                                                         let who = invite_inputs.peek().get(&id).cloned().unwrap_or_default();
@@ -1022,13 +1021,13 @@ pub fn Stats() -> Element {
                         }
 
                         // Team leaderboard
-                        div { style: "display: flex; flex-direction: column; gap: .5rem;",
+                        div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                             span { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;", "Team Leaderboard" }
                             match &*teams_board_res.read_unchecked() {
-                                None => rsx! { div { class: "muted st-loading", "Loading teams..." } },
+                                None => status("muted", "Loading teams…", true),
                                 Some(Err(e)) => rsx! { div { class: "error", style: "font-size: var(--fs-xs);", "{e}" } },
                                 Some(Ok(teams)) if teams.is_empty() => rsx! {
-                                    div { class: "app-card", style: "padding: 2rem; text-align: center; font-size: var(--fs-xs); color: var(--text-secondary);", "No teams yet — create the first one!" }
+                                    div { class: "app-card", style: "padding: var(--space-md); text-align: center; font-size: var(--fs-xs); color: var(--text-secondary);", "No teams yet — create the first one!" }
                                 },
                                 Some(Ok(teams)) => rsx! {
                                     for (i, t) in teams.iter().enumerate() {
@@ -1038,16 +1037,15 @@ pub fn Stats() -> Element {
                                             let joinable = signed_in && t.visibility == "PUBLIC" && t.member_count < t.max_size && !my_team_ids.contains(&t.id);
                                             let is_private = t.visibility == "PRIVATE";
                                             rsx! {
-                                                div { class: "app-card", style: "padding: .6rem .9rem; display: flex; align-items: center; gap: .75rem;",
-                                                    span { style: "{badge} display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; font-size: var(--fs-2xs); font-weight: 700; font-family: monospace; border: 1px solid;", "{i + 1}" }
+                                                div { class: "app-card", style: "padding: var(--space-sm) var(--space-sm); display: flex; align-items: center; gap: var(--space-sm);",
+                                                    span { style: "{badge} display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; font-size: var(--fs-2xs); font-weight: 700; font-family: var(--mono); border: 1px solid;", "{i + 1}" }
                                                     div { style: "flex: 1; display: flex; flex-direction: column; min-width: 0;",
                                                         span { style: "font-weight: 700; font-size: var(--fs-sm);", "{t.name}" }
                                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "{t.member_count}/{t.max_size} · {t.games_played} games · {t.accuracy}% acc" }
                                                     }
-                                                    span { style: "font-weight: 700; font-family: monospace; color: var(--pastel-yellow);", "{t.total_score}" }
+                                                    span { style: "font-weight: 700; font-family: var(--mono); color: var(--pastel-yellow);", "{t.total_score}" }
                                                     if joinable {
                                                         Button {
-                                                             style: "font-size: var(--fs-md);",
                                                             on_press: move |_| {
                                                                 let id = t.id.clone();
                                                                 let nm = t.name.clone();
@@ -1075,13 +1073,13 @@ pub fn Stats() -> Element {
                         }
 
                         // Browse teams — public directory (team.list), joinable when open
-                        div { style: "display: flex; flex-direction: column; gap: .5rem;",
+                        div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                             span { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;", "Browse Teams" }
                             match &*team_list_res.read_unchecked() {
-                                None => rsx! { div { class: "muted st-loading", "Loading team directory..." } },
+                                None => status("muted", "Loading team directory…", true),
                                 Some(Err(e)) => rsx! { {error_status(&trpc_err(e), move |_| team_list_res.restart())} },
                                 Some(Ok(teams)) if teams.is_empty() => rsx! {
-                                    div { class: "app-card", style: "padding: 2rem; text-align: center; font-size: var(--fs-xs); color: var(--text-secondary);", "No public teams to browse yet." }
+                                    div { class: "app-card", style: "padding: var(--space-md); text-align: center; font-size: var(--fs-xs); color: var(--text-secondary);", "No public teams to browse yet." }
                                 },
                                 Some(Ok(teams)) => rsx! {
                                     for t in teams.iter() {
@@ -1091,7 +1089,7 @@ pub fn Stats() -> Element {
                                             let full = t.member_count >= t.max_size;
                                             let joinable = signed_in && t.visibility == "PUBLIC" && !full && !is_member;
                                             rsx! {
-                                                div { class: "app-card", style: "padding: .6rem .9rem; display: flex; align-items: center; gap: .75rem;",
+                                                div { class: "app-card", style: "padding: var(--space-sm) var(--space-sm); display: flex; align-items: center; gap: var(--space-sm);",
                                                     div { style: "flex: 1; display: flex; flex-direction: column; min-width: 0;",
                                                         span { style: "font-weight: 700; font-size: var(--fs-sm);", "{t.name}" }
                                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "{t.member_count}/{t.max_size} members" }
@@ -1103,7 +1101,6 @@ pub fn Stats() -> Element {
                                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "full" }
                                                     } else if joinable {
                                                         Button {
-                                                             style: "font-size: var(--fs-md);",
                                                             on_press: move |_| {
                                                                 let id = t.id.clone();
                                                                 let nm = t.name.clone();
@@ -1160,7 +1157,7 @@ fn leaderboard_table(entries: Vec<LeaderboardEntry>, current_email: Option<Strin
         DataColumnSpec::new("rank", "#")
             .number()
             .align(Align::Right)
-            .width("5ch"),
+            .width("8ch"),
         DataColumnSpec::new("player", "Player"),
         DataColumnSpec::new("games", "Games")
             .number()
@@ -1173,7 +1170,7 @@ fn leaderboard_table(entries: Vec<LeaderboardEntry>, current_email: Option<Strin
         DataColumnSpec::new("score", "Score")
             .number()
             .align(Align::Right)
-            .width("9ch"),
+            .width("12ch"),
     ];
     let is_me = |e: &LeaderboardEntry| {
         current_email.is_some() && e.email.as_deref() == current_email.as_deref()
@@ -1297,7 +1294,7 @@ fn career_body(
     };
 
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: 2rem;",
+        div { style: "display: flex; flex-direction: column; gap: var(--space-md);",
 
             // KPI row — getUserStats data + streak derived from history
             div { class: "st-kpi-row",
@@ -1324,9 +1321,9 @@ fn career_body(
             {overview}
 
             // Accuracy breakdown bar
-            div { class: "app-card", style: "padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;",
+            div { class: "app-card", style: "padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-md);",
                 span { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase;", "Accuracy Breakdown" }
-                div { style: "display: flex; flex-direction: column; gap: .5rem;",
+                div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                     div { style: "display: flex; justify-content: space-between; font-size: var(--fs-2xs); color: var(--text-secondary); text-transform: uppercase;",
                         span { "Correct: {stats.total_correct}" }
                         span { "Incorrect: {stats.total_incorrect}" }
@@ -1356,7 +1353,7 @@ fn heatmap_section(day_counts: &std::collections::HashMap<i64, i64>, today: i64)
     let weekday = (today + 4).rem_euclid(7); // epoch day 0 = Thursday; 0 = Sunday
     let start = today - weekday - 25 * 7;
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: .75rem;",
+        div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
             span { class: "muted st-section-label", "Activity · Last 26 Weeks" }
             div { style: "overflow-x: auto;",
                 div { class: "st-heat-grid",
@@ -1398,7 +1395,7 @@ fn bests_section(rows: &[HistoryRow], day_of_row: &[Option<i64>], sorted_days: &
     });
     let sub_of = |r: &HistoryRow| format!("{} · {}", r.title, format_date(&r.completed_at));
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: .75rem;",
+        div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
             span { class: "muted st-section-label", "Personal Bests" }
             div { class: "st-best-grid",
                 {best_card("Best Score", bs.map(|r| r.score.to_string()).unwrap_or_else(|| "—".into()),
@@ -1462,9 +1459,9 @@ fn score_chart_section(rows: &[HistoryRow]) -> Element {
     let y_hi_lbl = Y0 + 4.0;
     let y_lo_lbl = y_base + 4.0;
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: .75rem;",
+        div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
             span { class: "muted st-section-label", "Score Trend · Last {n} Matches" }
-            div { class: "app-card", style: "padding: 1rem;",
+            div { class: "app-card", style: "padding: var(--space-md);",
                 svg {
                     view_box: "0 0 600 165",
                     role: "img",
@@ -1494,7 +1491,7 @@ fn score_chart_section(rows: &[HistoryRow]) -> Element {
 fn bucket_section(rows: &[HistoryRow]) -> Element {
     let aggs = bucket_stats(rows);
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: .75rem;",
+        div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
             span { class: "muted st-section-label", "By Grid Size" }
             {ui::text_table(
                 "stats-by-size",
@@ -1540,9 +1537,9 @@ fn match_log_section(rows: &[HistoryRow], mut page: Signal<usize>) -> Element {
     let at_start = p == 0;
     let at_end = end >= total;
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: .75rem;",
+        div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
             span { class: "muted st-section-label", "Match Log" }
-            div { style: "display: flex; flex-direction: column; gap: .5rem;",
+            div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                 for r in rows[start..end].iter() {
                     {
                         let time = r.duration_secs.filter(|&s| s > 0).map(fmt_mmss).unwrap_or_else(|| "—".into());
@@ -1565,10 +1562,8 @@ fn match_log_section(rows: &[HistoryRow], mut page: Signal<usize>) -> Element {
                     }
                 }
             }
-            div { style: "display: flex; align-items: center; justify-content: space-between; gap: .75rem;",
+            div { style: "display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm);",
                 Button {
-
-                    style: "font-size: var(--fs-md);",
                     disabled: at_start,
                     on_press: move |_| {
                         let cur = *page.peek();
@@ -1578,12 +1573,10 @@ fn match_log_section(rows: &[HistoryRow], mut page: Signal<usize>) -> Element {
                     },
                     "Prev"
                 }
-                span { class: "muted", style: "font-size: var(--fs-2xs); font-family: monospace; text-transform: uppercase;",
+                span { class: "muted", style: "font-size: var(--fs-2xs); font-family: var(--mono); text-transform: uppercase;",
                     "{from}–{end} of {total}"
                 }
                 Button {
-
-                    style: "font-size: var(--fs-md);",
                     disabled: at_end,
                     on_press: move |_| {
                         let cur = *page.peek();
@@ -1600,18 +1593,18 @@ fn match_log_section(rows: &[HistoryRow], mut page: Signal<usize>) -> Element {
 /// while stats.getUserHistory is loading, erroring, or not yet deployed.
 fn legacy_match_log(stats: &CareerStats) -> Element {
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: .75rem;",
+        div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
             span { class: "muted", style: "font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em;", "Match Log History" }
-            div { style: "display: flex; flex-direction: column; gap: .75rem;",
+            div { style: "display: flex; flex-direction: column; gap: var(--space-sm);",
                 for game_opt in stats.recent_games.iter() {
                     if let Some(game) = game_opt {
-                        div { class: "app-card", style: "padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: .75rem;",
-                            div { style: "display: flex; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem;",
+                        div { class: "app-card", style: "padding: var(--space-md) var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm);",
+                            div { style: "display: flex; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-sm);",
                                 div { style: "display: flex; flex-direction: column; min-width: 0;",
                                     span { style: "font-size: var(--fs-sm); font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", "{game.title}" }
-                                    span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .05em; margin-top: .25rem;", "Played on {format_date(&game.created_at)}" }
+                                    span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .05em; margin-top: var(--space-xs);", "Played on {format_date(&game.created_at)}" }
                                 }
-                                div { style: "display: flex; align-items: center; gap: 1.5rem; flex-shrink: 0; font-family: monospace;",
+                                div { style: "display: flex; align-items: center; gap: var(--space-md); flex-shrink: 0; font-family: var(--mono);",
                                     div { style: "display: flex; flex-direction: column;",
                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "Guesses" }
                                         span { style: "font-size: var(--fs-xs); font-weight: 600; color: var(--text-primary);",
@@ -1627,14 +1620,14 @@ fn legacy_match_log(stats: &CareerStats) -> Element {
                                             span { class: "muted", style: "font-size: var(--fs-2xs); font-weight: 400; text-transform: uppercase;", "of {game.total_participants}" }
                                         }
                                     }
-                                    div { style: "display: flex; flex-direction: column; border-left: 1px solid var(--border-app); padding-left: 1rem; min-width: 3.125rem;",
+                                    div { style: "display: flex; flex-direction: column; border-left: 1px solid var(--border-app); padding-left: var(--space-md); min-width: 3.125rem;",
                                         span { class: "muted", style: "font-size: var(--fs-2xs); text-transform: uppercase;", "Score" }
                                         span { style: "font-size: var(--fs-sm); font-weight: 900; color: var(--pastel-yellow);", "{game.score}" }
                                     }
                                     Link {
                                         to: Route::GameCompleted { id: game.id.clone() },
                                         class: "pk-btn",
-                                        style: "font-size: var(--fs-md); padding: .25rem .625rem; text-transform: uppercase; font-weight: 700;",
+                                        style: "font-size: var(--fs-md); padding: var(--space-xs) var(--space-sm); text-transform: uppercase; font-weight: 700;",
                                         "Review"
                                     }
                                 }
@@ -1649,9 +1642,9 @@ fn legacy_match_log(stats: &CareerStats) -> Element {
 
 const STATS_CSS: &str = r#"
 .st-loading {
-    padding: 2rem;
+    padding: var(--space-md);
     text-align: center;
-    font-family: monospace;
+    font-family: var(--mono);
     font-size: var(--fs-xs);
     text-transform: uppercase;
     letter-spacing: .05em;
@@ -1659,20 +1652,20 @@ const STATS_CSS: &str = r#"
 .st-podium {
     display: grid;
     grid-template-columns: 1fr;
-    gap: 1rem;
-    margin-bottom: .5rem;
+    gap: var(--space-md);
+    margin-bottom: var(--space-sm);
 }
 @media (min-width: 480px) {
     .st-podium { grid-template-columns: repeat(3, 1fr); }
 }
 .st-podium-card {
-    padding: 1.25rem;
+    padding: var(--space-md);
     display: flex;
     flex-direction: column;
     align-items: center;
     text-align: center;
-    gap: .5rem;
-    font-family: monospace;
+    gap: var(--space-sm);
+    font-family: var(--mono);
 }
 .st-podium-first {
     transform: scale(1.04);
@@ -1687,16 +1680,16 @@ const STATS_CSS: &str = r#"
     justify-content: center;
     font-size: var(--fs-sm);
 }
-.st-player { display: inline-flex; align-items: center; gap: .375rem; }
+.st-player { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .st-score { font-weight: 900; color: var(--pastel-yellow); }
 .st-row-me { background: color-mix(in srgb, var(--pastel-yellow) 8%, transparent); }
 .st-stat-card {
-    padding: 1rem;
+    padding: var(--space-md);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     min-height: 6rem;
-    gap: .25rem;
+    gap: var(--space-xs);
 }
 .st-stat-label {
     font-size: var(--fs-2xs);
@@ -1730,12 +1723,12 @@ const STATS_CSS: &str = r#"
 .st-stat-row {
     display: flex;
     flex-direction: column;
-    gap: .5rem;
+    gap: var(--space-sm);
 }
 .st-kpi-row {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
-    gap: 1rem;
+    gap: var(--space-md);
 }
 .st-section-label {
     font-size: var(--fs-xs);
@@ -1760,14 +1753,14 @@ const STATS_CSS: &str = r#"
 .st-best-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-    gap: 1rem;
+    gap: var(--space-md);
 }
 .st-best-card {
-    padding: .875rem 1rem;
+    padding: var(--space-sm) var(--space-md);
     display: flex;
     flex-direction: column;
-    gap: .25rem;
-    font-family: monospace;
+    gap: var(--space-xs);
+    font-family: var(--mono);
     color: inherit;
     text-decoration: none;
     min-width: 0;
@@ -1789,17 +1782,17 @@ a.st-best-card:hover { border-color: var(--border-hover); }
 .st-chart-label {
     fill: var(--text-secondary);
     font-size: var(--fs-2xs);
-    font-family: monospace;
+    font-family: var(--mono);
     text-anchor: end;
 }
 .st-mlog-row {
     display: flex;
     align-items: center;
-    gap: .875rem;
-    padding: .625rem .9rem;
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-sm);
     color: inherit;
     text-decoration: none;
-    font-family: monospace;
+    font-family: var(--mono);
 }
 .st-mlog-row:hover { border-color: var(--border-hover); }
 .st-mlog-title {

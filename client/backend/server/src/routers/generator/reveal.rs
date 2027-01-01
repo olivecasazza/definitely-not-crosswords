@@ -52,6 +52,26 @@ pub fn clue_reveals_answer(answer: &str, clue: &str) -> bool {
             return true;
         }
     }
+    // The answer spelled out in pieces, with or without a joining word
+    // ("K, REE and P" for KREEP).
+    let pieces: Vec<&str> = tokens
+        .iter()
+        .map(String::as_str)
+        .filter(|t| !matches!(*t, "and" | "or"))
+        .collect();
+    (0..pieces.len()).any(|start| spells(&pieces[start..], &answer))
+}
+
+/// True when the first two or more `pieces`, run together, are exactly `answer`.
+fn spells(pieces: &[&str], answer: &str) -> bool {
+    let mut rest = answer;
+    for (i, piece) in pieces.iter().enumerate() {
+        match rest.strip_prefix(piece) {
+            Some("") => return i > 0,
+            Some(r) => rest = r,
+            None => return false,
+        }
+    }
     false
 }
 
@@ -227,6 +247,19 @@ mod tests {
             assert!(clue_reveals_answer(answer, clue), "{answer}: {clue}");
         }
         assert!(!clue_reveals_answer("THATCH", "Roof that sheds rain"));
+    }
+
+    #[test]
+    fn answers_spelled_out_in_pieces_leak() {
+        for (answer, clue) in [
+            ("KREEP", "Lunar-rock shorthand for K, REE and P"),
+            ("NASA", "N.A.S.A., for short"),
+            ("HAL", "H-A-L"),
+        ] {
+            assert!(clue_reveals_answer(answer, clue), "{answer}: {clue}");
+        }
+        assert!(!clue_reveals_answer("KREEP", "Moon rock rich in K and P"));
+        assert!(!clue_reveals_answer("HAL", "Red-eyed 9000 in a Kubrick film"));
     }
 
     #[test]

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
+### Added
+
+- Clues written and judged by a model, with the whole puzzle in context so repeats fail.
+- Puzzle titles can be set, or are chosen automatically.
+- Today's puzzle shows its grid shape and sample clues.
+
+### Changed
+
+- `/admin` is three panels: Puzzles, Users and Discounts.
+- panel-kit 2.5.1: gapless tiling and compact controls.
+- Existing titles lose the "Generated: " prefix.
+
+### Fixed
+
+- A dropped connection no longer starts a second generation job.
+- The light theme survives a reload.
+
 ### Other
 
 - *(ci)* run the active-game concurrency regression in a hermetic Nix/Postgres check

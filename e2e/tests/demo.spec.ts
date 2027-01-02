@@ -167,6 +167,15 @@ async function loadPlayableClues(
   return all.filter((c) => !solved.has(`${c.number}${c.direction}`));
 }
 
+/** A clue's row in the list. Only on screen while its direction tab is active. */
+const clueRow = (page: Page, clue: AnswerClue) =>
+  page
+    .locator(".cw-clue-row", {
+      has: page.locator(".cw-clue-badge", { hasText: String(clue.number) }),
+      hasText: clue.questionText.slice(0, 20),
+    })
+    .first();
+
 /**
  * Select a clue from the list: flip to its direction tab if needed, click its
  * row, and wait for the letter boxes. Shared by solveClue and the guess beats.
@@ -178,13 +187,7 @@ async function selectClue(page: Page, clue: AnswerClue) {
   if (!((await tab.getAttribute("class")) ?? "").includes("cw-tab-active")) {
     await humanClick(page, tab);
   }
-  const row = page
-    .locator(".cw-clue-row", {
-      has: page.locator(".cw-clue-badge", { hasText: String(clue.number) }),
-      hasText: clue.questionText.slice(0, 20),
-    })
-    .first();
-  await humanClick(page, row);
+  await humanClick(page, clueRow(page, clue));
   await expect(page.locator(".cw-letter-input")).toHaveCount(clue.answer.length);
   // Camera follows the action: the row click can leave the viewport on the
   // clue list (mobile stacked layout), with the entry inputs off-frame. Bring
@@ -357,7 +360,9 @@ test("authenticated product tour", async ({ page, browser }, testInfo) => {
   // ── Chapter 3: the three guess states — placeholder save, a wrong guess
   //    (red), then the correction (green). Never plays the last clue: that's
   //    the finale, so a tiny puzzle doesn't complete mid-chapter. ───────────
-  if (soloClues.length >= 2) {
+  //    The server grades drafts, so beat 1 can solve its clue: a puzzle with
+  //    two clues left has no room for all three beats.
+  if (soloClues.length >= 3 || (soloClues.length === 2 && !completing)) {
     await test.step("Guess beats: placeholder, miss, hit", async () => {
       // Beat 1 needs a clue whose head is not already standing on the board.
       // The app persists a placeholder save only for cells whose typed letter
@@ -393,11 +398,22 @@ test("authenticated product tour", async ({ page, browser }, testInfo) => {
       if (partial.length) await humanTypeLetters(page, partial);
       await dwell(page, 500, 900);
       await humanClick(page, page.locator(".cw-link-btn")); // "ESC to clear"
-      await expect(page.locator(".cw-placeholder").first()).toBeVisible();
+      // Assert the letters stuck, not their colour: the server grades a draft
+      // like any other letter, and its broadcast recolours the yellow cells
+      // within moments.
+      const saved = placeholderClue.answer.slice(0, skip + partial.length);
+      await expect
+        .poll(async () =>
+          (await clueRow(page, placeholderClue).locator(".cw-bubble").allTextContents())
+            .slice(0, saved.length)
+            .join("")
+            .toUpperCase(),
+        )
+        .toBe(saved.toUpperCase());
       await dwell(page, 2000, 3000);
 
-      // Beat 2 — a wrong guess: red cells, and the selection stays so the
-      // mistake can be fixed in place.
+      // Beat 2 — a wrong guess: red cells, and the word closes so that someone
+      // else can try it.
       await selectClue(page, hitClue);
       await humanTypeLetters(page, misspelling(hitClue.answer));
       await dwell(page, 300, 700);
@@ -405,8 +421,11 @@ test("authenticated product tour", async ({ page, browser }, testInfo) => {
       await expect(page.locator(".cw-incorrect").first()).toBeVisible();
       await dwell(page, 2400, 3400); // let the red sink in
 
-      // Beat 3 — correct it: retype over the boxes, green cells, entry clears.
+      // Beat 3 — correct it: reopen the word, retype over the boxes, green
+      // cells, entry clears.
       const hitInputs = page.locator(".cw-letter-input");
+      await expect(hitInputs).toHaveCount(0);
+      await selectClue(page, hitClue);
       await humanClick(page, hitInputs.first());
       for (const ch of hitClue.answer) {
         await page.keyboard.press("Backspace");
@@ -423,9 +442,8 @@ test("authenticated product tour", async ({ page, browser }, testInfo) => {
       playedClues.add(clueKey(hitClue));
       await dwell(page, 2600, 3600); // let the correct letters sink in
     });
-  } else if (soloClues.length === 1) {
-    // Single-clue game: just solve it — no room for the miss/hit beats
-    // without completing the puzzle early.
+  } else if (soloClues.length === 2) {
+    // Two clues left: solve one and leave the last for the finale.
     await test.step("Solve a clue", async () => {
       await solveClue(page, soloClues[0]);
       playedClues.add(clueKey(soloClues[0]));
@@ -466,7 +484,15 @@ test("authenticated product tour", async ({ page, browser }, testInfo) => {
 
         // Player two picks an unplayed clue and works it — while we watch the
         // presence ring + roster badge light up on the recorded page.
-        const partner = soloClues.find((c) => !playedClues.has(clueKey(c)));
+        // Skip words the earlier letters already finished: guessing one changes
+        // nothing on the recorded board.
+        const now = await trpcGet(page, "activeGame.get", {
+          id: page.url().split("/game/")[1],
+        });
+        const solved = solvedClues(clues, now.actions ?? []);
+        const partner = clues
+          .slice(0, completing ? clues.length : 8)
+          .find((c) => !playedClues.has(clueKey(c)) && !solved.has(clueKey(c)));
         if (!partner) return; // nothing left that wouldn't finish the puzzle
         const correctBefore = await page.locator(".cw-correct").count();
         // solveClue's own camera work shows the phone's typing (entry row on

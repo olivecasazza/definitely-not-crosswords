@@ -135,7 +135,10 @@ jobs:
     # fires minutes before Flux has rolled the new image out (see the version
     # gate in the `canary` job), so a four-client soak would race the rollout
     # and report contention against a half-rolled deployment.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # Waits for `canary` because both play the same staging accounts; `always()`
+    # still runs this when the canary is red.
+    needs: canary
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     container:
       image: mcr.microsoft.com/playwright:v1.61.0-noble
     env:
@@ -266,7 +269,10 @@ jobs:
     # quantifies the crossing-cell contention the soak can only observe once,
     # and gating one on the other means the number that matters is unavailable
     # exactly when the soak is already red. Both jobs reconcile their own state.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # Waits for `canary` because both play the same staging accounts; `always()`
+    # still runs this when the canary is red.
+    needs: canary
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     container:
       image: mcr.microsoft.com/playwright:v1.61.0-noble
     env:

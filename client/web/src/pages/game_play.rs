@@ -1517,12 +1517,13 @@ pub fn GamePlay(id: String) -> Element {
                 }
                 absorb(&e);
             }
-            Key::Tab => {
+            Key::Tab if *board_active.peek() => {
                 step_for_board(!e.modifiers().shift());
                 absorb(&e);
             }
             // Escape is the way out of the grid. Tab and Shift+Tab both stay
-            // inside it (a crossword has no natural "next stop"), so without
+            // inside it (a crossword has no natural "next stop") until Escape
+            // clears `board_active` and hands Tab back to the browser. Without
             // this the grid would be a keyboard trap — and the clue editor has
             // been advertising "ESC to clear" on its Cancel button all along.
             Key::Escape => {

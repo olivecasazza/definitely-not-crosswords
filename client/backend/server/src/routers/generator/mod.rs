@@ -858,9 +858,11 @@ async fn judge_rounds(
 ) -> Result<(dict::Dictionary, solver::Best, HashMap<String, String>), String> {
     const MAX_ROUNDS: usize = 12;
     /// Rejected clues for one answer before the answer itself is dropped.
-    const MAX_CLUE_TRIES: usize = 4;
+    const MAX_CLUE_TRIES: usize = 3;
 
     let client = cfg.client()?;
+    // Dropped words are not replaced while nine tenths of the grid remain.
+    let min_words = (best.placed.len() * 9).div_ceil(10);
     let mut dict = dict;
     let mut best = best;
     let mut accepted: HashMap<String, String> = HashMap::new();
@@ -963,12 +965,17 @@ async fn judge_rounds(
                 judge::Verdict::Accept => {
                     accepted.insert(word.clone(), clue.clone());
                 }
-                judge::Verdict::BadClue => {
+                judge::Verdict::BadClue(reason) => {
+                    let with_reason = if reason.is_empty() {
+                        clue.clone()
+                    } else {
+                        format!("{clue} ({reason})")
+                    };
                     emit(json!({
                         "type": "log", "level": "warn",
-                        "message": format!("Rejected clue for {}: {clue}", word.to_uppercase()),
+                        "message": format!("Rejected clue for {}: {with_reason}", word.to_uppercase()),
                     }));
-                    rejected.entry(word.clone()).or_default().push(clue.clone());
+                    rejected.entry(word.clone()).or_default().push(with_reason);
                     *tries.entry(word.clone()).or_default() += 1;
                 }
                 judge::Verdict::BadAnswer => {
@@ -992,8 +999,34 @@ async fn judge_rounds(
                 .collect::<Vec<_>>(),
         );
 
-        if !drop.is_empty() && round + 1 < MAX_ROUNDS {
-            excluded.extend(drop);
+        let last_round = round + 1 == MAX_ROUNDS;
+        if last_round {
+            drop = words
+                .iter()
+                .filter(|w| !accepted.contains_key(*w))
+                .cloned()
+                .collect();
+        }
+        if drop.is_empty() {
+            continue;
+        }
+        excluded.extend(drop.iter().cloned());
+        emit(json!({
+            "type": "log", "level": "info",
+            "message": format!("Left out {}: no printable clue", drop.join(", ").to_uppercase()),
+        }));
+        // On the last round nothing new could be clued any more.
+        let without = dict.excluding(&excluded);
+        let repaired = best
+            .repair(&excluded, min_words, &without, params)
+            .filter(|b| !last_round || b.placed.iter().all(|w| accepted.contains_key(&w.word)));
+        if let Some(repaired) = repaired {
+            dict = without;
+            best = repaired;
+            if last_round {
+                return Ok((dict, best, accepted));
+            }
+        } else if !last_round {
             emit(json!({
                 "type": "stage", "stage": "solving",
                 "message": format!("Re-solving without {} rejected word(s)", excluded.len()),

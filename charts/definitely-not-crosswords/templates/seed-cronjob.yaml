@@ -76,6 +76,8 @@ spec:
                   value: {{ .Values.judge.writerModel | quote }}
                 - name: JUDGE_BATCH_SIZE
                   value: {{ .Values.judge.batchSize | quote }}
+                - name: JUDGE_PASSES
+                  value: {{ .Values.judge.passes | quote }}
                 - name: JUDGE_TIMEOUT_SECS
                   value: {{ .Values.judge.timeoutSecs | quote }}
                 - name: JUDGE_API_KEY

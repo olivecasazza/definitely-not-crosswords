@@ -57,6 +57,82 @@ pub struct Best {
 
 pub type Grid = Vec<Vec<Option<u8>>>;
 
+impl Best {
+    /// This grid without `drop`: the largest group of words that still cross
+    /// each other, grown back to `min_words` answers from `d` when it is
+    /// shorter. `None` when that gives no valid grid.
+    pub fn repair(
+        &self,
+        drop: &HashSet<String>,
+        min_words: usize,
+        d: &Dictionary,
+        p: &Params,
+    ) -> Option<Best> {
+        let kept: Vec<Placed> = self
+            .placed
+            .iter()
+            .filter(|w| !drop.contains(&w.word))
+            .cloned()
+            .collect();
+        let mut grid = empty_grid(p);
+        let mut placed = Vec::with_capacity(min_words);
+        for w in largest_group(kept) {
+            place_word(&mut grid, &mut placed, w);
+        }
+        if placed.is_empty() {
+            return None;
+        }
+        let p = Params {
+            target: min_words as i32,
+            ..p.clone()
+        };
+        let mut rng = Rng::new(self.seed);
+        grow(&mut grid, &mut placed, d, &p, &mut rng, 1, &mut |_| {});
+        if placed.len() < min_words {
+            return None;
+        }
+        validate_grid(&grid, &placed, &d.dictionary_set, &p).ok()?;
+        let score = score_board(&grid, &placed, d);
+        Some(Best {
+            grid,
+            placed,
+            score,
+            seed: self.seed,
+        })
+    }
+}
+
+/// The largest set of words linked to each other by crossings.
+fn largest_group(mut words: Vec<Placed>) -> Vec<Placed> {
+    let mut largest = Vec::new();
+    while let Some(first) = words.pop() {
+        let mut group = vec![first];
+        let mut next = 0;
+        while next < group.len() {
+            let (linked, rest) = words
+                .into_iter()
+                .partition(|w: &Placed| crosses(&group[next], w));
+            group.extend::<Vec<Placed>>(linked);
+            words = rest;
+            next += 1;
+        }
+        if group.len() > largest.len() {
+            largest = group;
+        }
+    }
+    largest
+}
+
+fn crosses(a: &Placed, b: &Placed) -> bool {
+    let (across, down) = match (a.dir, b.dir) {
+        (Direction::Across, Direction::Down) => (a, b),
+        (Direction::Down, Direction::Across) => (b, a),
+        _ => return false,
+    };
+    (across.x..across.x + across.word.len() as i32).contains(&down.x)
+        && (down.y..down.y + down.word.len() as i32).contains(&across.y)
+}
+
 /// LCG matching the TS `createRng`: state = state*1664525 + 1013904223 (mod 2^32).
 struct Rng {
     state: u32,
@@ -162,6 +238,21 @@ fn can_place(grid: &Grid, placed: &[Placed], c: &Placed, p: &Params) -> bool {
     }
 
     placed.is_empty() || crossings > 0
+}
+
+/// True when two answers are forms of one word (LIGHT / LIGHTED, HARBOR /
+/// HARBOUR, LIGHT / MOONLIGHT), which one puzzle must not both use.
+fn related(a: &str, b: &str) -> bool {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    if short.len() < 4 {
+        return short == long;
+    }
+    let shared = short
+        .bytes()
+        .zip(long.bytes())
+        .take_while(|(x, y)| x == y)
+        .count();
+    long.ends_with(short) || shared >= (short.len() - 1).max(4)
 }
 
 fn crossing_count(grid: &Grid, c: &Placed, p: &Params) -> i32 {
@@ -275,7 +366,9 @@ fn find_best_placements(
                             acy
                         },
                     };
-                    if !can_place(grid, placed, &candidate, p) {
+                    if !can_place(grid, placed, &candidate, p)
+                        || placed.iter().any(|w| related(&w.word, word))
+                    {
                         continue;
                     }
                     let topic = d.topic_scores.get(word).copied().unwrap_or(0.0);
@@ -337,15 +430,29 @@ fn generate(
         }
     }
 
+    grow(&mut grid, &mut placed, d, p, &mut rng, run_number, emit);
+    (grid, placed)
+}
+
+/// Add words to `grid` until it holds `p.target` of them.
+fn grow(
+    grid: &mut Grid,
+    placed: &mut Vec<Placed>,
+    d: &Dictionary,
+    p: &Params,
+    rng: &mut Rng,
+    run_number: i32,
+    emit: &mut dyn FnMut(Value),
+) {
     let mut attempt = 0;
     while attempt < p.max_attempts && (placed.len() as i32) < p.target {
-        let candidates = find_best_placements(&grid, &placed, d, p, &mut rng);
+        let candidates = find_best_placements(grid, placed, d, p, rng);
         if candidates.is_empty() {
             break;
         }
         let topn = candidates.len().min(12);
-        let chosen = sample(&candidates[..topn], &mut rng).0.clone();
-        place_word(&mut grid, &mut placed, chosen);
+        let chosen = sample(&candidates[..topn], rng).0.clone();
+        place_word(grid, placed, chosen);
 
         if attempt % 20 == 0 {
             emit(json!({
@@ -356,8 +463,6 @@ fn generate(
         }
         attempt += 1;
     }
-
-    (grid, placed)
 }
 
 /// Run `p.runs` independent solver runs (seed `seed_base + run`) on a fixed
@@ -623,6 +728,73 @@ mod tests {
         // numbering is 1-based and contiguous start cells
         let numbered = number_words(&best.placed);
         assert!(numbered.iter().all(|(_, n)| *n >= 1));
+    }
+
+    #[test]
+    fn repair_keeps_the_linked_words_and_grows_back_the_rest() {
+        let p = Params {
+            width: 9,
+            height: 9,
+            min_len: 3,
+            max_len: 6,
+            target: 3,
+            runs: 1,
+            max_attempts: 80,
+        };
+        let word = |word: &str, dir, x, y| Placed {
+            word: word.to_string(),
+            dir,
+            x,
+            y,
+        };
+        // CAR and EAR hang from CRANE's C and E.
+        let best = Best {
+            grid: empty_grid(&p),
+            placed: vec![
+                word("CRANE", Direction::Across, 2, 2),
+                word("CAR", Direction::Down, 2, 2),
+                word("EAR", Direction::Down, 6, 2),
+            ],
+            score: 1.0,
+            seed: 0,
+        };
+        let repair = |drop: &str, min| {
+            let drop = HashSet::from([drop.to_string()]);
+            best.repair(&drop, min, &mini_dict().excluding(&drop), &p)
+        };
+        let has = |b: &Best, w: &str| b.placed.iter().any(|x| x.word == w);
+
+        let smaller = repair("EAR", 2).expect("a leaf just goes");
+        assert_eq!(smaller.placed.len(), 2);
+        assert_eq!(smaller.grid[2][6], Some(b'E'), "the crossing letter stays");
+        assert!(smaller.grid[3][6].is_none(), "its own letters are gone");
+
+        let regrown = repair("EAR", 3).expect("another word takes its place");
+        assert_eq!(regrown.placed.len(), 3);
+        assert!(has(&regrown, "CRANE") && has(&regrown, "CAR") && !has(&regrown, "EAR"));
+
+        let split = repair("CRANE", 1).expect("one side survives");
+        assert_eq!(split.placed.len(), 1, "unlinked words cannot both stay");
+    }
+
+    #[test]
+    fn forms_of_one_word_are_related() {
+        for (a, b) in [
+            ("light", "lighted"),
+            ("moonlight", "light"),
+            ("harbor", "harbour"),
+            ("produce", "producer"),
+        ] {
+            assert!(related(a, b) && related(b, a), "{a} {b}");
+        }
+        for (a, b) in [
+            ("mars", "march"),
+            ("sea", "seal"),
+            ("beam", "bean"),
+            ("moon", "motor"),
+        ] {
+            assert!(!related(a, b), "{a} {b}");
+        }
     }
 
     #[test]

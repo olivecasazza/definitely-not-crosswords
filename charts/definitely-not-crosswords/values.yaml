@@ -250,6 +250,8 @@ judge:
   # Model that writes the clues and theme answers. Empty: the judge model.
   writerModel: ""
   batchSize: 8
+  # Times each clue must be accepted; more is stricter and slower.
+  passes: 2
   timeoutSecs: 300
   existingSecret: "definitely-not-crosswords-judge"
   # The gateway pods, for the network policy. port is the pod's port.

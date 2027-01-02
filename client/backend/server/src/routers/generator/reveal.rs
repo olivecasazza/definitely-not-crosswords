@@ -259,7 +259,10 @@ mod tests {
             assert!(clue_reveals_answer(answer, clue), "{answer}: {clue}");
         }
         assert!(!clue_reveals_answer("KREEP", "Moon rock rich in K and P"));
-        assert!(!clue_reveals_answer("HAL", "Red-eyed 9000 in a Kubrick film"));
+        assert!(!clue_reveals_answer(
+            "HAL",
+            "Red-eyed 9000 in a Kubrick film"
+        ));
     }
 
     #[test]

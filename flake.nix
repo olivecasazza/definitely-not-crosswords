@@ -74,7 +74,12 @@
             inherit hash;
           };
         wordnetTar = pkgs.fetchurl {
-          url = "https://wordnetcode.princeton.edu/wn3.1.dict.tar.gz";
+          # Princeton's host has returned 404 to builders; the second URL is
+          # an unmodified copy kept as a release asset of this repository.
+          urls = [
+            "https://wordnetcode.princeton.edu/wn3.1.dict.tar.gz"
+            "https://github.com/olivecasazza/definitely-not-crosswords/releases/download/assets-wordnet-3.1/wn3.1.dict.tar.gz"
+          ];
           hash = "sha256-P32L6O9uzHFn05sQ1mlU7HNCgLW9zVf32er+Qp0Rwio=";
         };
         crosswordAssets = pkgs.runCommand "crossword-assets" { } ''

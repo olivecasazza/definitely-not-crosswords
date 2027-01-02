@@ -166,6 +166,15 @@ async function inEachTheme(
         );
         await expect.poll(probeToken, { timeout: 5_000 }).not.toBe(before);
       }
+      // Cells fade between states; read mid-fade, they still show the old one.
+      await page.evaluate(() =>
+        Promise.allSettled(
+          document
+            .getAnimations()
+            .filter((a) => a instanceof CSSTransition)
+            .map((a) => a.finished),
+        ),
+      );
       await body(theme);
     }
   } finally {
@@ -561,58 +570,59 @@ async function staleChip(page: Page) {
   });
 }
 
+/**
+ * The opaque colour behind a cell's letter.
+ *
+ * A graded cell paints a 15%-alpha wash, so its own background is not what a
+ * player sees. Painting the layers onto a canvas pixel flattens them and accepts
+ * every colour syntax the browser can serialise, `oklab()` included.
+ */
+function paintedBackground(el: Element): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  const layers: string[] = [];
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const colour = getComputedStyle(node).backgroundColor;
+    layers.push(colour);
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, 0, 1, 1);
+    if (ctx.getImageData(0, 0, 1, 1).data[3] === 255) break;
+  }
+  ctx.clearRect(0, 0, 1, 1);
+  for (const colour of layers.reverse()) {
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, 0, 1, 1);
+  }
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
 /** The ring colours on a stale cell, and the letter's colour inside it. */
 async function staleRingCell(page: Page) {
-  return page.evaluate(() => {
-    const cell = document.querySelector<HTMLElement>(".cw-cell.cw-ring-stale");
-    if (!cell) throw new Error("no .cw-cell.cw-ring-stale on the board");
-    const cs = getComputedStyle(cell);
-    const letterEl = cell.querySelector<HTMLElement>(".cw-char");
-    const parse = (value: string): [number, number, number, number] | null => {
-      const rgb = value.match(/rgba?\(([^)]+)\)/);
-      if (rgb) {
-        const parts = rgb[1].split(/[,\s/]+/).filter(Boolean).map(Number);
-        return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1];
-      }
-      const srgb = value.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);
-      if (srgb)
-        return [
-          Number(srgb[1]) * 255,
-          Number(srgb[2]) * 255,
-          Number(srgb[3]) * 255,
-          srgb[4] ? Number(srgb[4]) : 1,
-        ];
-      return null;
-    };
-    // The glyph does not sit on the cell's own colour: the stale ring paints a
-    // 15%-alpha color-mix as the cell background, so reading that as opaque pale
-    // green reported 1.28:1 for near-white ink on a dark board. Collect the
-    // translucent layers up to the first opaque one and flatten them.
-    const layers: Array<[number, number, number, number]> = [];
-    for (let node: HTMLElement | null = cell; node; node = node.parentElement) {
-      const bg = parse(getComputedStyle(node).backgroundColor);
-      if (bg && bg[3] > 0) layers.push(bg);
-      if (bg && bg[3] === 1) break;
-    }
-    const base = layers.pop() ?? [0, 0, 0, 1];
-    let [r, g, b] = base;
-    for (const [lr, lg, lb, la] of layers.reverse()) {
-      r = lr * la + r * (1 - la);
-      g = lg * la + g * (1 - la);
-      b = lb * la + b * (1 - la);
-    }
+  const cell = await page.evaluateHandle(() => {
+    // A ring spans a whole word, and its open cells have no letter to measure.
+    const cells = [...document.querySelectorAll<HTMLElement>(".cw-cell.cw-ring-stale")];
+    if (!cells.length) throw new Error("no .cw-cell.cw-ring-stale on the board");
+    return cells.find((c) => c.querySelector(".cw-char")?.textContent?.trim()) ?? cells[0];
+  });
+  const background = await cell.evaluate(paintedBackground);
+  const rest = await cell.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const letterEl = el.querySelector<HTMLElement>(".cw-char");
     return {
       letter: letterEl?.textContent ?? "",
       // The cell's own `color` is not what a player reads: the glyph is the
       // `.cw-char` span, which can carry its own ink.
       colour: letterEl ? getComputedStyle(letterEl).color : cs.color,
-      background: `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`,
       opacity: cs.opacity,
       ring: cs.boxShadow,
       insetBands: cs.boxShadow.match(/inset/g)?.length ?? 0,
-      aria: cell.getAttribute("aria-label") ?? "",
+      aria: el.getAttribute("aria-label") ?? "",
     };
   });
+  return { ...rest, background };
 }
 
 /**
@@ -625,17 +635,20 @@ async function staleRingCell(page: Page) {
  * it fails if anyone moves the ring back onto the element.
  */
 async function focusRing(page: Page) {
-  return page.evaluate(() => {
+  const background = await page
+    .locator('.cw-cell[tabindex="0"]')
+    .evaluate(paintedBackground);
+  const rest = await page.evaluate(() => {
     const cell = document.querySelector<HTMLElement>('.cw-cell[tabindex="0"]');
     if (!cell) throw new Error("no roving cell (tabindex=0) on the board");
     const after = getComputedStyle(cell, "::after");
     return {
       cellClass: cell.getAttribute("class") ?? "",
-      background: getComputedStyle(cell).backgroundColor,
       // Box-shadows serialise as "<colour> <offsets> inset", comma-joined.
       bands: [...after.boxShadow.matchAll(/rgba?\([^)]+\)/g)].map((m) => m[0]),
     };
   });
+  return { ...rest, background };
 }
 
 /**
@@ -746,7 +759,19 @@ test("a stale presence ring never dims the letter it surrounds and announces las
   await p2.goto(url);
   await expect(p2.locator(".cw-letter").first()).toBeVisible({ timeout: 60_000 });
   await joinIfPrompted(p2);
-  await p2.locator(".cw-clue-row").first().click();
+  // The ring has to surround a letter. Pick a word that has one, or on an
+  // untouched board put one there first.
+  const lettered = p2
+    .locator(".cw-clue-row")
+    .filter({ has: p2.locator(".cw-bubble:not(.cw-bubble-empty)") });
+  await expect(p2.locator(".cw-clue-row").first()).toBeVisible();
+  if (!(await lettered.count())) {
+    await p2.locator(".cw-clue-row").first().click();
+    await p2.locator(".cw-letter-input").first().fill("S");
+    await p2.getByRole("button", { name: /^guess$/i }).click();
+    await expect(page.locator(".cw-char").filter({ hasText: /\S/ }).first()).toBeVisible();
+  }
+  await lettered.first().click();
   await expect(page.locator('[title*="is working here"]').first()).toBeVisible({
     timeout: 30_000,
   });
@@ -794,23 +819,21 @@ test("the roving cell's focus ring clears 3:1 before any clue is picked (DEF-188
   if (!(await openPlayScreen(page))) {
     test.skip(true, "no playable game available on staging");
   }
-  // Before a clue is picked there is no derived cursor, so the roving tabindex
+  // With no clue picked there is no derived cursor, so the roving tabindex
   // parks on the first non-block cell in row-major order — a bare .cw-letter.
   // That is the case the old --fill-ink ring was invisible in.
   //
   // This must stay real Tab presses: `element.focus()` does not arm
   // `:focus-visible` on a `div[tabindex]`, so the ring under test would never
-  // exist and the assertions below would pass vacuously. That is also why this
-  // test currently fails — from a cold load the document's last tab stop is the
-  // workspace root (.ws-root, tabindex=0) and Tab returns to the browser chrome
-  // instead of entering the panel, while exactly one .cw-cell carries
-  // tabindex="0" (measured on staging). The gap is panel-kit's focus order, not
-  // the ring: it is reported separately, and it must not be papered over here
-  // because the whole point is the ring a keyboard player would see.
+  // exist and the assertions below would pass vacuously.
   expect(
     await tabIntoBoard(page),
     "Tab never reached the crossword board (roving cell stayed unfocused)",
   ).toBe(true);
+  // Entering the board picks a clue. Escape clears it and leaves focus on the
+  // now plain cell.
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".cw-cell.cw-focused")).toHaveCount(0);
 
   await inEachTheme(page, async (theme) => {
     const ring = await focusRing(page);
@@ -835,4 +858,11 @@ test("the roving cell's focus ring clears 3:1 before any clue is picked (DEF-188
       `focus ring in ${theme} on ${ring.background}: ${ratio(best)} (bands ${ring.bands.join(", ")})`,
     ).toBeGreaterThanOrEqual(3);
   });
+
+  // Escape then Tab is the way out: the board must not trap the keyboard.
+  await page.keyboard.press("Tab");
+  expect(
+    await page.evaluate(() => document.activeElement?.classList.contains("cw-cell") ?? false),
+    "Tab after Escape stayed on the board",
+  ).toBe(false);
 });

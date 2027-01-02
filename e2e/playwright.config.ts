@@ -17,6 +17,10 @@ export default defineConfig({
   // One retry absorbs transient network/cold-start flake without hiding real
   // regressions (a real break fails both attempts).
   retries: 1,
+  // Every authenticated spec plays the same staging account, and so the same
+  // in-progress game. Side by side they type into each other's words and can
+  // finish the puzzle under the product tour.
+  workers: 1,
   // `heal-reporter` is opt-in via E2E_HEAL=1. It only writes anything when a
   // test FAILS, so on a green run it is a no-op — that property is what keeps
   // the canary deterministic (see HEAL.md). The default reporter list is

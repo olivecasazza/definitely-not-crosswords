@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2027-01-02
+
+### Changed
+
+- The clue judge is stricter and explains its rejections; a word it cannot clue is dropped and the grid repaired.
+
+### Fixed
+
+- Duplicate generated games are removed, keeping one per title.
+- Images build again when the WordNet download is unavailable.
+
 ## [0.2.0] - 2027-01-01
 
 ### Added
